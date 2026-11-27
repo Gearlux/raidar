@@ -188,6 +188,23 @@ class TorchVisionDetectionModel(nn.Module):
         # Partial: config only. The builder call (and behind pretrained weights, a download)
         # happens in solidify(), so constructing for a schema read costs nothing.
         self.detector: Optional[nn.Module] = None
+        # Where the detector's own resize put each picture of the last forward (see `last_frames`).
+        self._frames: List[Tuple[float, float, float, float]] = []
+
+    def _keep_frames(self, _module: nn.Module, inputs: Any, output: Any) -> None:
+        """Forward hook on the detector's transform: note each picture's scale from the size it came in to the size
+        the network saw. torchvision resizes, then pads at the right and the bottom, so there is no offset."""
+        resized = output[0].image_sizes
+        self._frames = [
+            (float(new_w) / float(image.shape[-1]), float(new_h) / float(image.shape[-2]), 0.0, 0.0)
+            for image, (new_h, new_w) in zip(inputs[0], resized)
+        ]
+
+    def last_frames(self) -> List[Tuple[float, float, float, float]]:
+        """Per picture of the last forward, the step ``(sx, sy, ox, oy)`` from the picture as it was handed in to the
+        one the network saw — what ``ModelPredict(model_frame=)`` writes into each record's frames, so a box
+        of the handed-in picture can be looked up in a feature map."""
+        return list(self._frames)
 
     def solidify(self) -> nn.Module:
         """Build (once) and return the live detector — confluid's ``flow()``-time hook.
@@ -212,6 +229,9 @@ class TorchVisionDetectionModel(nn.Module):
             if num_classes is not None:
                 kwargs["num_classes"] = num_classes
             self.detector = builder(**kwargs)
+            transform = getattr(self.detector, "transform", None)
+            if isinstance(transform, nn.Module):
+                transform.register_forward_hook(self._keep_frames)
             if self.checkpoint_path:
                 load_lightning_checkpoint(self, self.checkpoint_path)
         return cast(nn.Module, self.detector)

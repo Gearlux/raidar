@@ -1,0 +1,27 @@
+# A torchvision detector on ONE record: `image` (a uint8 HWC picture) in, `predictions` (Boxes on that
+# picture) out. Written as a model package by examples/package_torchvision.yaml, which also names its stages.
+#
+# The detector resizes the picture inside itself. `model_frame: model` has it say where — the mapping from
+# the stored picture to the one its network saw is written into the record's `frames` — and `taps` writes
+# the backbone's last feature map, which is in that frame. Together they are what
+# matrainer.model_stages.PoolBoxes needs to give a labelled box a feature vector.
+flow:
+  copy:
+    op: !class:recordstream.ops.structure.CopyField {src: image, dst: model_input}
+  scale:                                     # uint8 0..255 -> float32 0..1
+    op: !class:recordstream.ops.numpy.Scale {field: model_input}
+  tensor:                                    # HWC -> CHW: what the detector is handed
+    op: !class:recordstream.ops.torch.ToTensor {field: model_input}
+  detect:
+    op: !class:recordstream.ops.predict.ModelPredict
+      model: !class:raidar.torchvision_model.TorchVisionDetectionModel
+        variant: fasterrcnn_resnet50_fpn
+        weights: none
+        checkpoint_path: ""                  # the package fills this slot with its weights file
+        score_threshold: 0.5
+      kind: detection
+      key: model_input
+      output: predictions
+      taps: {feature_map: detector.backbone.body.layer4}     # stride 32
+      model_frame: model
+outputs: detect

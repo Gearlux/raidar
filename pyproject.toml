@@ -246,6 +246,8 @@ include = ["raidar*"]
 raidar = ["py.typed"]
 # The annotation workspace's graphs are YAML documents beside raidar/annotation/__init__.py.
 "raidar.annotation" = ["*.yaml"]
+# The flow graphs a model package is written from (raidar/graphs/).
+"raidar.graphs" = ["*.yaml"]
 
 [tool.mypy]
 # Untyped third-party packages (torchvision, tensorflow, yaml, tqdm) are not errors — the same

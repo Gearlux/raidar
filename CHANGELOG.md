@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **A torchvision detector as a model package with stages** — `raidar/graphs/torchvision_detector.model.yaml` runs
+  the detector on one record and writes, beside its boxes, the backbone's last feature map and the frame the network
+  saw the picture in; `examples/package_torchvision.yaml` writes it as a package declaring `model_input`,
+  `feature_map` and `output`. `matrainer.model_stages.PoolBoxes` then gives each labelled box a feature vector.
+- `TorchVisionDetectionModel.last_frames()` — per picture of the last forward, the step from the picture as handed
+  in to the one the detector's own resize gave its network.
+
 ## [0.1.0a2] — 2026-11-27
 
 ### Added

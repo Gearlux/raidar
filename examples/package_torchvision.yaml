@@ -1,0 +1,25 @@
+# Write a trained torchvision detector as a model package WITH its stages:
+#
+#   recordstream run examples/package_torchvision.yaml --checkpoint runs/<experiment>/<run>/checkpoints/best.ckpt
+#
+# Run it from the raidar folder: `graph` is a path, read from where the run starts.
+#
+# The package runs anywhere as one step (matrainer.model_package.ModelPackage), and an analysis reads it at a
+# named point (matrainer.model_stages.ModelStage):
+#
+#   - !class:matrainer.model_stages.ModelStage {path: runs/package/torchvision, to: feature_map}
+#   - !class:matrainer.model_stages.PoolBoxes  {features: feature_map, boxes: target, stride: 32}
+#
+# gives every labelled box of `target` a feature vector (`box_latent`), also a box the detector missed.
+checkpoint: ""
+
+runnable: !class:matrainer.model_package.PackageModel
+  graph: raidar/graphs/torchvision_detector.model.yaml
+  weights:
+    flow.detect.op.model.checkpoint_path: !ref:checkpoint
+  output_dir: ./runs/package/torchvision
+  description: A torchvision detector with the stages an analysis reads.
+  stages:
+    model_input: {step: tensor, entry: model_input, type: Image, frame: record}
+    feature_map: {step: detect, entry: feature_map, type: FeatureMap, frame: model, stride: 32}
+    output:      {step: detect, entry: predictions, type: Boxes, frame: record, per: detection}
