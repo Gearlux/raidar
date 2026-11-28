@@ -29,7 +29,7 @@ _SLOT = "flow.detect.op.model.checkpoint_path"
 _VARIANT: TorchVisionVariant = "fasterrcnn_mobilenet_v3_large_320_fpn"
 _SMALL: Dict[str, Any] = {
     "flow.detect.op.model.variant": _VARIANT,
-    "flow.detect.op.model.score_threshold": 0.0,
+    "flow.cut.op.threshold": 0.0,  # keep every box: random weights score them all alike
     "flow.detect.op.taps": {"feature_map": "detector.backbone.body.16"},
     "flow.detect.op.device": "cpu",
 }
@@ -61,6 +61,8 @@ def test_the_example_declares_the_stages_the_graph_gives(package: str) -> None:
     assert list(stages) == ["model_input", "feature_map", "model_output", "output"]
     assert stages["model_output"].per == "detection" and stages["model_output"].frame == "record"
     assert stages["feature_map"].more == {"stride": 32} and stages["feature_map"].frame == "model"
+    # The detector's step writes what is inside it and its own answer; the score cut after it holds the output.
+    assert [stages[name].step for name in ("feature_map", "model_output", "output")] == ["detect", "detect", "cut"]
 
 
 def test_each_stage_is_what_the_detector_saw_and_answered(package: str) -> None:
@@ -98,12 +100,27 @@ def test_a_labelled_box_is_pooled_from_its_own_cells(package: str) -> None:
 
 
 def test_the_feature_maps_space_does_not_depend_on_the_score_cut(package: str) -> None:
-    other_cut = {**_SMALL, "flow.detect.op.model.score_threshold": 0.9}
+    other_cut = {**_SMALL, "flow.cut.op.threshold": 0.9}
     other_net = {**_SMALL, "flow.detect.op.model.variant": "fasterrcnn_mobilenet_v3_large_fpn"}
     assert stage_space_id(package, "model_input", _SMALL) == stage_space_id(package, "model_input", other_net)
     assert stage_space_id(package, "feature_map", _SMALL) != stage_space_id(package, "feature_map", other_net)
-    # A known limit: the score cut is a setting of the same step as the tap, so it is part of the id.
-    assert stage_space_id(package, "feature_map", _SMALL) != stage_space_id(package, "feature_map", other_cut)
+    # The score cut is a step AFTER the detector's, so it is part of the prediction's space and of nothing before.
+    assert stage_space_id(package, "feature_map", _SMALL) == stage_space_id(package, "feature_map", other_cut)
+    assert stage_space_id(package, "model_output", _SMALL) == stage_space_id(package, "model_output", other_cut)
+    assert stage_space_id(package, "output", _SMALL) != stage_space_id(package, "output", other_cut)
+
+
+def test_the_score_cut_drops_boxes_from_the_prediction_and_none_from_the_detectors_own_answer(package: str) -> None:
+    record = _record()
+    everything = AnalysisModel(package, overrides=_SMALL)
+    nothing = AnalysisModel(package, overrides={**_SMALL, "flow.cut.op.threshold": 1.0})
+    found = len(everything.transform(record).boxes)
+    assert found > 0 and len(nothing.transform(record).boxes) == 0
+    assert len(everything.transform(record, to="model_output")["scores"]) == found
+    assert len(nothing.transform(record, to="model_output")["scores"]) == found
+    np.testing.assert_array_equal(
+        everything.transform(record, to="feature_map"), nothing.transform(record, to="feature_map")
+    )
 
 
 def test_the_feature_map_can_be_differentiated_with_respect_to_the_picture(package: str) -> None:
@@ -120,7 +137,8 @@ def test_the_feature_map_can_be_differentiated_with_respect_to_the_picture(packa
 
     inner = model.internal_model("feature_map")
     assert isinstance(inner, TorchVisionDetectionModel) and inner.detector is not None and not inner.training
-    with pytest.raises(ValueError, match="keeps no gradients"):
+    assert model.internal_model() is inner  # with no stage: the network step's, whichever step holds the output
+    with pytest.raises(ValueError, match="written by step 'cut', a CutScores, which holds no network"):
         model.forward([picture], to="output")
 
 

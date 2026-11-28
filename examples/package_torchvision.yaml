@@ -14,6 +14,13 @@
 #
 # `model_output` is the detector's own answer, each detection's score differentiable with respect to the picture
 # (matrainer.model_stages.AnalysisModel.forward), so a detection can be explained by a map over the picture.
+#
+# The graph's last step is the score cut (0.5). Another cut is an override of the package, and changes the
+# prediction only — the feature map and the detector's own answer are the same data at any cut:
+#
+#   - !class:matrainer.model_package.ModelPackage
+#     path: runs/package/torchvision
+#     overrides: {flow.cut.op.threshold: 0.3}
 checkpoint: ""
 
 runnable: !class:matrainer.model_package.PackageModel

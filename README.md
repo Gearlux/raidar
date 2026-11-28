@@ -890,6 +890,10 @@ recordstream run examples/package_rfdetr.yaml --checkpoint runs/<experiment>/<ru
 - !class:matrainer.model_stages.PoolBoxes  {features: feature_map, boxes: target, stride: 16}
 ```
 
+The torchvision package cuts by score in a last step of its own: the detector answers every box it finds and
+the step `cut` keeps those scoring at least 0.5. Another cut is the override `flow.cut.op.threshold`; it changes
+the prediction and nothing before it, so a feature map read at one cut is the same data at any other.
+
 ## Discovery
 
 Detection `@configurable` classes carry `task` / `role` / `framework` tags — every backend

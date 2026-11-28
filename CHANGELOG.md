@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
+- **The torchvision detector package cuts by score in a step of its own** — `raidar/graphs/torchvision_detector.model.yaml`
+  ends in a `cut` step (`recordstream.ops.predict.CutScores`, threshold 0.5) and its detector answers every box.
+  The cut is set with `flow.cut.op.threshold` (it was `flow.detect.op.model.score_threshold`). The prediction
+  is the same boxes at the same cut; the feature map and the detector's own answer (`model_output`, now every
+  box the detector gives) no longer depend on it, so their data stays comparable across cuts.
 - `TorchVisionDetectionModel` in eval mode no longer turns gradients off itself: the caller's mode decides. Every
   loop and `ModelPredict` turn them off; `AnalysisModel.forward` asks for them, so a feature map can be
   differentiated with respect to the picture.

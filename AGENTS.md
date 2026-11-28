@@ -40,6 +40,12 @@ hooks, model wrappers, the FCOS spec, registrations and configs.
   and the config that writes the package (`examples/package_torchvision.yaml`) adds only what the graph cannot say
   — each stage's frame, the input's type, the feature map — never a step or an entry the predict step already names
   (`tests/test_staged_package.py::test_the_example_declares_the_stages_the_graph_gives`).
+- The torchvision detector graph's score cut is a STEP of its own, `cut` (`recordstream.ops.predict.CutScores`),
+  after `detect`, whose wrapper answers every box (`score_threshold: 0.0`). Never move the cut back into the
+  detector's step: a setting there is part of the space id of everything that step writes, so two cuts would
+  give two feature-map spaces that hold the same data. `output` is the stage at `cut`; `model_output` holds
+  every box the detector gives (`tests/test_staged_package.py::test_the_feature_maps_space_does_not_depend_on_the_score_cut`,
+  `::test_the_score_cut_drops_boxes_from_the_prediction_and_none_from_the_detectors_own_answer`).
 - A wrapper whose library resizes the picture inside itself reports that step itself (`last_frames()`, read by
   `ModelPredict(model_frame=)`): `TorchVisionDetectionModel` notes it with a forward hook on the detector's own
   transform — never a re-statement of the library's resize rule (`tests/test_staged_package.py`).
