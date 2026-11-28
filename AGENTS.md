@@ -35,8 +35,11 @@ hooks, model wrappers, the FCOS spec, registrations and configs.
 
 ## Model packages
 
-- `raidar/graphs/*.model.yaml` are the flow graphs a model package is written from (shipped as package data); the
-  stages are declared by the config that writes the package (`examples/package_torchvision.yaml`), never in the graph.
+- `raidar/graphs/*.model.yaml` are the flow graphs a model package is written from (shipped as package data). The
+  graph carries no stage block: matrainer reads `model_input`, `model_output` and `output` off its predict step,
+  and the config that writes the package (`examples/package_torchvision.yaml`) adds only what the graph cannot say
+  — each stage's frame, the input's type, the feature map — never a step or an entry the predict step already names
+  (`tests/test_staged_package.py::test_the_example_declares_the_stages_the_graph_gives`).
 - A wrapper whose library resizes the picture inside itself reports that step itself (`last_frames()`, read by
   `ModelPredict(model_frame=)`): `TorchVisionDetectionModel` notes it with a forward hook on the detector's own
   transform — never a re-statement of the library's resize rule (`tests/test_staged_package.py`).

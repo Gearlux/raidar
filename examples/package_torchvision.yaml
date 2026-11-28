@@ -22,8 +22,11 @@ runnable: !class:matrainer.model_package.PackageModel
     flow.detect.op.model.checkpoint_path: !ref:checkpoint
   output_dir: ./runs/package/torchvision
   description: A torchvision detector with the stages an analysis reads.
+  # The graph's predict step (`detect`) says where model_input, model_output and output are, and that a
+  # detector's rows are its detections. Written here is what the graph cannot say: each stage's frame, what the
+  # network is handed, and the feature map inside it.
   stages:
-    model_input: {step: tensor, entry: model_input, type: Image, frame: record}
-    feature_map: {step: detect, entry: feature_map, type: FeatureMap, frame: model, stride: 32}
-    model_output: {step: detect, entry: raw, type: Boxes, frame: record, per: detection}
-    output:      {step: detect, entry: predictions, type: Boxes, frame: record, per: detection}
+    model_input:  {type: Image, frame: record}
+    feature_map:  {step: detect, entry: feature_map, type: FeatureMap, frame: model, stride: 32}
+    model_output: {frame: record}
+    output:       {frame: record}
