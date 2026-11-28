@@ -269,6 +269,11 @@ class HuggingFaceDetector(DetectionBase, HuggingFaceRunnable):
             )
         return processor
 
+    def _processing_class(self) -> Any:
+        """The checkpoint's image processor, handed to the ``Trainer``: every folder it saves then holds the
+        processor's settings, so a saved model can prepare a picture and predict."""
+        return self._processor()
+
     # ---- data ------------------------------------------------------------------------------- #
     def _to_hf_batch(self, records: Sequence[Any]) -> Dict[str, torch.Tensor]:
         """A list of records → the mapping ``Trainer`` feeds the model, via the PROCESSOR.

@@ -199,3 +199,100 @@ def _index_of_call(fn_node: ast.FunctionDef, name: str) -> Optional[int]:
             if called == name:
                 return node.lineno
     return None
+
+
+# --------------------------------------------------------------------------- #
+# What a training leaves on disk
+# --------------------------------------------------------------------------- #
+def test_the_trainer_is_handed_the_checkpoints_processor() -> None:
+    """The Trainer saves the processor's settings beside every model it saves: without them a saved folder cannot
+    prepare a picture."""
+    detector = HuggingFaceDetector(model=_StubModel())
+    assert detector._processing_class() is _StubModel.image_processor
+
+
+class TestWhatATrainingLeavesOnDisk:
+    """A one-epoch fit of a tiny DETR with random weights, on four pictures. The backend's own settings save
+    nothing; a config that pins the Trainer's saving gets a folder that predicts with the trained weights."""
+
+    #: What a config pins to keep the trained model: the last epoch's, without the optimizer's state.
+    KEEP = {"save_strategy": "epoch", "save_only_model": True, "save_total_limit": 1}
+
+    @staticmethod
+    def _fit(checkpoint: str, out: Any, **pinned: Any) -> HuggingFaceDetector:
+        transformers = pytest.importorskip("transformers")
+        from confluid import PartialClass
+
+        from raidar.huggingface_model import HuggingFaceDetectionModel
+
+        rng = np.random.default_rng(0)
+        records = [
+            {
+                "image": rng.integers(0, 255, (100, 140, 3), dtype=np.uint8),
+                "target": Boxes(boxes=[[10.0, 10.0, 60.0, 50.0]], labels=[index % 3], canvas=(100, 140)),
+            }
+            for index in range(4)
+        ]
+        detector = HuggingFaceDetector(
+            model=HuggingFaceDetectionModel(model_name=checkpoint, num_classes=3),
+            train_set=records,
+            num_classes=3,
+            max_epochs=1,
+            batch_size=2,
+            output_dir=str(out),
+        )
+        detector.training_arguments = PartialClass[Any](transformers.TrainingArguments, use_cpu=True, **pinned)
+        detector.run()
+        return detector
+
+    @pytest.fixture(scope="class")
+    def start(self, tmp_path_factory: Any) -> str:
+        from tests.test_huggingface_model import _write_tiny_detr
+
+        return _write_tiny_detr(tmp_path_factory.mktemp("start"), size={"height": 64, "width": 96}, do_pad=False)
+
+    @pytest.fixture(scope="class")
+    def kept(self, start: str, tmp_path_factory: Any) -> Any:
+        """A fit that keeps its model: ``(the detector, the folder the training wrote)``."""
+        out = tmp_path_factory.mktemp("kept")
+        detector = self._fit(start, out, **self.KEEP)
+        (folder,) = sorted(out.glob("checkpoint-*"))
+        return detector, folder
+
+    def test_the_backends_own_settings_write_no_model(self, start: str, tmp_path: Any) -> None:
+        self._fit(start, tmp_path / "out")
+        assert not list(tmp_path.rglob("*.safetensors")) and not list(tmp_path.rglob("checkpoint-*"))
+
+    def test_a_training_that_keeps_its_model_writes_one_folder_with_the_processors_settings(self, kept: Any) -> None:
+        _, folder = kept
+        names = {path.name for path in folder.iterdir()}
+        assert {"config.json", "model.safetensors", "preprocessor_config.json"} <= names
+        assert "optimizer.pt" not in names
+
+    def test_that_folder_predicts_with_the_trained_weights(self, kept: Any) -> None:
+        from raidar.huggingface_model import HuggingFaceDetectionModel
+
+        detector, folder = kept
+        loaded = HuggingFaceDetectionModel(model_name=str(folder), score_threshold=0.0)
+        with torch.no_grad():
+            (found,) = loaded([torch.rand(3, 100, 140)])
+        assert len(found["scores"]) == 7 and found["boxes"].shape == (7, 4)
+        trained = cast(Any, detector.trained_model)
+        live = getattr(trained, "model", trained).state_dict()
+        for name, value in loaded.model.state_dict().items():
+            assert torch.equal(value, live[name]), name
+
+    def test_that_folder_is_packaged_and_runs(self, kept: Any, tmp_path: Any) -> None:
+        from pathlib import Path
+
+        from matrainer.model_package import ModelPackage, PackageModel
+
+        _, folder = kept
+        graph = Path(__file__).resolve().parents[1] / "raidar" / "graphs" / "huggingface_detector.model.yaml"
+        package = PackageModel(
+            graph=str(graph), weights={"flow.detect.op.model.model_name": str(folder)}, output_dir=str(tmp_path / "pkg")
+        ).run()
+        settings = {"flow.detect.op.taps": {"feature_map": "model.input_projection"}, "flow.cut.op.threshold": 0.0}
+        picture = np.random.default_rng(1).integers(0, 255, (100, 140, 3), dtype=np.uint8)
+        found = ModelPackage(path=package, overrides=settings)({"image": picture})
+        assert found is not None and isinstance(found["predictions"], Boxes) and len(found["predictions"].boxes) == 7

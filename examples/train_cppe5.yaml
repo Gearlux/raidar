@@ -190,6 +190,13 @@ huggingface: !scope:framework=huggingface
     # example pins cpu. **Delete this line on a CUDA box.**
     training_arguments: !lazy:transformers.TrainingArguments
       use_cpu: true
+      # The backend saves nothing by itself. To KEEP the trained model — the last epoch's, without the
+      # optimizer's state — pin the Trainer's own saving; the folder it writes
+      # (`<output_dir>/checkpoint-<steps>`) predicts as a `model_name`, and packages with
+      # examples/package_huggingface.yaml:
+      # save_strategy: epoch
+      # save_only_model: true
+      # save_total_limit: 1
   model: !lazy:raidar.HuggingFaceDetectionModel
     model_name: ustc-community/dfine-small-coco
   detection_ops:

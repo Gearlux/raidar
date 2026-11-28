@@ -96,8 +96,8 @@ hooks, model wrappers, the FCOS spec, registrations and configs.
   weights file alone and never a Hub name: the package then runs with no Hub. `num_classes` stays unset there. The
   graph's tap is RT-DETR v2's (`model.decoder_input_proj.2`, 32 px a cell): another family overrides
   `flow.detect.op.taps`. It ends in the `cut` step like the torchvision graph, and pins `device: cpu` (RT-DETR and
-  D-FINE fail on Apple's GPU; a device pin is config). The huggingface backend saves no such folder after a fit
-  yet (`tests/test_huggingface_staged_package.py`). §19.
+  D-FINE fail on Apple's GPU; a device pin is config). A training that keeps its model writes such a folder
+  (`<output_dir>/checkpoint-<steps>`, the backend rule below) (`tests/test_huggingface_staged_package.py`). §19.
 - `raidar/graphs/rfdetr_detector.model.yaml` is the graph of one of RF-DETR's own checkpoints (`RFDETRPredictor`),
   written as a package by `examples/package_rfdetr.yaml`. Its feature map is the backbone's projection, one cell per
   patch, so the example states the `stride` (16 px for a detection model, 12 px for a `seg-*` one); its feature map
@@ -127,6 +127,11 @@ hooks, model wrappers, the FCOS spec, registrations and configs.
   the `device:` knob writes the private `dataloaders._device` on purpose.
 - huggingface: no loss slot, `registrations` is `None`, and `transformers` objects stay deferred
   dotted strings (`tests/test_huggingface_detector.py::test_transformers_stays_a_deferred_dotted_target`).
+- huggingface: the `Trainer` is handed the checkpoint's image processor (`_processing_class`, the trainer
+  machinery's hook), so every folder it saves holds `preprocessor_config.json` and predicts. The backend saves
+  NOTHING by itself: a training keeps its model by pinning the `Trainer`'s own saving on `training_arguments`
+  (`save_strategy: epoch`, `save_only_model: true`, `save_total_limit: 1`) — never add a `checkpoint_dir` or a
+  save of raidar's own for it, and never change the default (`tests/test_huggingface_detector.py::TestWhatATrainingLeavesOnDisk`). §19.
 - rfdetr: no `predict` (prediction is `LightningDetector` + `RFDETRModel`, or `RFDETRPredictor` for one of
   RF-DETR's own checkpoint files); the run-name knob is
   `run_name`, never `run`, which would shadow `run()`

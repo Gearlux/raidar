@@ -1037,11 +1037,18 @@ is RT-DETR v2's last projected map; the module is the checkpoint's own, so anoth
 rows of its own answer, and a gradient of the first score over the whole picture. The folder is taken as named: a
 `checkpoint-N` folder of a training brings the optimizer's state, twice the model.
 
-What is still missing is the folder itself after a training with the huggingface backend. Measured: a fit writes
-nothing (its argument floor sets `save_strategy: "no"`); pinned to `epoch` it writes `checkpoint-N` without the
-processor's settings, which fails as a detector (`Can't load image processor`), and with the Trainer given the
-processor the same folder predicts. That is the trainer machinery's, shared by four tasks, and is tracked there.
-Until then a package is written from a folder `save_pretrained` wrote, or from a Hub checkpoint downloaded to one.
+**The folder a training writes.** A fit with the huggingface backend writes nothing by itself: its argument
+floor sets `save_strategy: "no"`. Pinned to `epoch` it wrote `checkpoint-N` WITHOUT the processor's settings,
+which failed as a detector (`Can't load image processor`): the `Trainer` was never told the processor, and a
+processor is a property of the built model, not a value a config can write. So the backend hands it over (the
+trainer machinery's `_processing_class` hook), and the rest is config: `save_strategy: epoch`,
+`save_only_model: true` and `save_total_limit: 1` keep the last epoch's model without the optimizer's state.
+Measured through `raidar train` on cppe-5 (D-FINE nano, 8 pictures, one epoch): `checkpoint-4/` holding
+`config.json`, `model.safetensors` (15 MB), `preprocessor_config.json` and two small `Trainer` files; packaged,
+it gave 300 rows over the five classes it was trained for, a `[128, 20, 20]` feature map and a gradient over the
+picture. Rejected: a `checkpoint_dir` setting like the torch backends' — a fixed folder name, at the price of
+a setting on the trainer base and on each of its four task classes, for what three `Trainer` arguments
+already do; and saving after every fit — it changes what every training with this base writes.
 
 **Example.**
 

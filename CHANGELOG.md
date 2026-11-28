@@ -27,6 +27,12 @@ All notable changes to this project are documented here. The format follows
   unchanged.
 
 ### Added
+- **A Hub training's saved model predicts** — the huggingface backend hands its `Trainer` the checkpoint's image
+  processor, so a folder the `Trainer` saves holds `preprocessor_config.json` beside the model. A training keeps
+  its model by pinning `save_strategy: epoch`, `save_only_model: true` and `save_total_limit: 1` on
+  `training_arguments`; the folder it writes (`<output_dir>/checkpoint-<steps>`) predicts as a `model_name` and
+  packages with `examples/package_huggingface.yaml`. Such a folder used to fail with `Can't load image
+  processor`. The default is unchanged: nothing is saved.
 - **A Hub checkpoint as a model package with stages** — `raidar/graphs/huggingface_detector.model.yaml` runs
   `HuggingFaceDetectionModel` on one record and writes, beside its boxes, a feature map of the network and the
   frame the checkpoint's processor put the picture in; `examples/package_huggingface.yaml` writes it as a package

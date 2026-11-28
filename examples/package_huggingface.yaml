@@ -6,8 +6,10 @@
 #
 # `checkpoint` is a FOLDER holding the checkpoint as transformers keeps one: config.json, the weights and the image
 # processor's settings (preprocessor_config.json). The package holds that folder whole, so it needs no Hub and no
-# network to run. Such a folder is what `save_pretrained` of a model and of its processor writes, or a Hub
-# checkpoint downloaded to a folder (`hf download PekingU/rtdetr_v2_r18vd --local-dir runs/hub/rtdetr_v2_r18vd`).
+# network to run. Such a folder is what a training with the huggingface backend writes when it keeps its model
+# (`<output_dir>/checkpoint-<steps>`: examples/train_cppe5.yaml, the huggingface block), what `save_pretrained`
+# of a model and of its processor writes, or a Hub checkpoint downloaded to a folder
+# (`hf download PekingU/rtdetr_v2_r18vd --local-dir runs/hub/rtdetr_v2_r18vd`).
 #
 # The package runs anywhere as one step (matrainer.model_package.ModelPackage), and an analysis reads it at a
 # named point (matrainer.model_stages.ModelStage):

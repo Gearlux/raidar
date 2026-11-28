@@ -177,6 +177,31 @@ are derived at run time as a FLOOR (`remove_unused_columns=False` included); a k
 pins wins. With `num_classes != 80` the pretrained class head is re-initialised
 (`ignore_mismatched_sizes=True`) while everything else stays pretrained.
 
+**Keeping the trained model.** The backend saves nothing by itself (its floor sets `save_strategy: "no"`): a
+training keeps its model by pinning the `Trainer`'s own saving. Three arguments keep the last epoch's model,
+without the optimizer's state:
+
+```yaml
+huggingface: !scope:framework=huggingface
+  runnable: !class:raidar.HuggingFaceDetector
+    output_dir: ./runs/checkpoints/cppe5_hub
+    training_arguments: !lazy:transformers.TrainingArguments
+      save_strategy: epoch
+      save_only_model: true      # no optimizer state (twice the model's size)
+      save_total_limit: 1        # the last epoch's folder only
+```
+
+```
+runs/checkpoints/cppe5_hub/checkpoint-<steps>/
+  config.json  model.safetensors  preprocessor_config.json  trainer_state.json  training_args.bin
+```
+
+That folder is a checkpoint like any other: `model_name: runs/checkpoints/cppe5_hub/checkpoint-<steps>`
+predicts with it (leave `num_classes` unset — its head is the trained one), and
+`examples/package_huggingface.yaml` writes it as a model package (below). The `Trainer` is handed the
+checkpoint's image processor, which is why `preprocessor_config.json` is there: without it a saved folder
+cannot prepare a picture.
+
 ## The shared FCOS spec — keras, tensorflow, jax, mlx
 
 Every detection zoo raidar wraps is torch-only, so a cross-framework comparison built on zoos
@@ -907,10 +932,11 @@ A Hub checkpoint is packaged as its FOLDER — `config.json`, the weights and th
 recordstream run examples/package_huggingface.yaml --checkpoint runs/hub/rtdetr_v2_r18vd
 ```
 
-Such a folder is what `save_pretrained` of a model and of its processor writes, or a Hub checkpoint downloaded
-to a folder (`hf download PekingU/rtdetr_v2_r18vd --local-dir runs/hub/rtdetr_v2_r18vd`). The graph taps RT-DETR
-v2's feature map (32 px a cell); another family names its own module as an override of the package
-(`flow.detect.op.taps`). A training with the huggingface backend saves no such folder yet.
+Such a folder is what a training that keeps its model writes (`checkpoint-<steps>`, see "The huggingface
+backend"), what `save_pretrained` of a model and of its processor writes, or a Hub checkpoint downloaded to a
+folder (`hf download PekingU/rtdetr_v2_r18vd --local-dir runs/hub/rtdetr_v2_r18vd`). The graph taps RT-DETR v2's
+feature map (32 px a cell); another family names its own module as an override of the package
+(`flow.detect.op.taps`).
 
 The torchvision package cuts by score in a last step of its own: the detector answers every box it finds and
 the step `cut` keeps those scoring at least 0.5. Another cut is the override `flow.cut.op.threshold`; it changes
