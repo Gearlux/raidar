@@ -103,3 +103,21 @@ def test_the_feature_maps_space_does_not_depend_on_the_score_cut(package: str) -
     assert stage_space_id(package, "feature_map", _SMALL) != stage_space_id(package, "feature_map", other_net)
     # A known limit: the score cut is a setting of the same step as the tap, so it is part of the id.
     assert stage_space_id(package, "feature_map", _SMALL) != stage_space_id(package, "feature_map", other_cut)
+
+
+def test_the_feature_map_can_be_differentiated_with_respect_to_the_picture(package: str) -> None:
+    model = AnalysisModel(package, overrides=_SMALL)
+    assert model.gradient_paths() == [("model_input", "feature_map")]
+    picture = model.transform(_record(), to="model_input").clone().requires_grad_()
+
+    features = model.forward([picture], to="feature_map")  # a detector's batch is a list of pictures
+    stored = model.transform(_record(), to="feature_map")
+    scale = float(np.abs(stored).max())  # random weights give values near 1e-9: compare on the map's own scale
+    np.testing.assert_allclose(features[0].detach().numpy(), stored, rtol=0, atol=1e-4 * scale)
+    features.abs().sum().backward()
+    assert picture.grad is not None and picture.grad.shape == picture.shape and float(picture.grad.abs().sum()) > 0
+
+    inner = model.internal_model("feature_map")
+    assert isinstance(inner, TorchVisionDetectionModel) and inner.detector is not None and not inner.training
+    with pytest.raises(ValueError, match="keeps no gradients"):
+        model.forward([picture], to="output")

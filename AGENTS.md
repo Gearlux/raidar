@@ -40,6 +40,9 @@ hooks, model wrappers, the FCOS spec, registrations and configs.
 - A wrapper whose library resizes the picture inside itself reports that step itself (`last_frames()`, read by
   `ModelPredict(model_frame=)`): `TorchVisionDetectionModel` notes it with a forward hook on the detector's own
   transform — never a re-statement of the library's resize rule (`tests/test_staged_package.py`).
+- `TorchVisionDetectionModel`'s eval forward never sets the gradient mode: the caller does (the loops and
+  `ModelPredict` turn gradients off, `AnalysisModel.forward` asks for them)
+  (`tests/test_staged_package.py::test_the_feature_map_can_be_differentiated_with_respect_to_the_picture`).
 
 ## Backends
 

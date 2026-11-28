@@ -277,8 +277,9 @@ class TorchVisionDetectionModel(nn.Module):
             if targets is None:
                 raise ValueError("TorchVisionDetectionModel in train mode requires targets.")
             return cast(Dict[str, Tensor], detector(list(images), targets))
-        with torch.no_grad():
-            results = detector(list(images))
+        # Whether the forward keeps its graph is the caller's: every loop and ModelPredict turn gradients off
+        # themselves, and an attribution (AnalysisModel.forward) asks for them.
+        results = detector(list(images))
         return [self._decode(result) for result in results]
 
 

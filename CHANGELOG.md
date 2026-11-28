@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- `TorchVisionDetectionModel` in eval mode no longer turns gradients off itself: the caller's mode decides. Every
+  loop and `ModelPredict` turn them off; `AnalysisModel.forward` asks for them, so a feature map can be
+  differentiated with respect to the picture.
+
 ### Added
 - **A torchvision detector as a model package with stages** — `raidar/graphs/torchvision_detector.model.yaml` runs
   the detector on one record and writes, beside its boxes, the backbone's last feature map and the frame the network
