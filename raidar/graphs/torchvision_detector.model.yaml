@@ -5,6 +5,9 @@
 # the stored picture to the one its network saw is written into the record's `frames` — and `taps` writes
 # the backbone's last feature map, which is in that frame. Together they are what
 # matrainer.model_stages.PoolBoxes needs to give a labelled box a feature vector.
+#
+# `raw` writes the detector's own answer (boxes, scores, labels) beside the prediction. It is the entry of the
+# `model_output` stage, whose scores keep their gradient graph: what an attribution of one detection's score reads.
 flow:
   copy:
     op: !class:recordstream.ops.structure.CopyField {src: image, dst: model_input}
@@ -24,4 +27,5 @@ flow:
       output: predictions
       taps: {feature_map: detector.backbone.body.layer4}     # stride 32
       model_frame: model
+      raw: raw
 outputs: detect

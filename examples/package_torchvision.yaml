@@ -11,6 +11,9 @@
 #   - !class:matrainer.model_stages.PoolBoxes  {features: feature_map, boxes: target, stride: 32}
 #
 # gives every labelled box of `target` a feature vector (`box_latent`), also a box the detector missed.
+#
+# `model_output` is the detector's own answer, each detection's score differentiable with respect to the picture
+# (matrainer.model_stages.AnalysisModel.forward), so a detection can be explained by a map over the picture.
 checkpoint: ""
 
 runnable: !class:matrainer.model_package.PackageModel
@@ -22,4 +25,5 @@ runnable: !class:matrainer.model_package.PackageModel
   stages:
     model_input: {step: tensor, entry: model_input, type: Image, frame: record}
     feature_map: {step: detect, entry: feature_map, type: FeatureMap, frame: model, stride: 32}
+    model_output: {step: detect, entry: raw, type: Boxes, frame: record, per: detection}
     output:      {step: detect, entry: predictions, type: Boxes, frame: record, per: detection}

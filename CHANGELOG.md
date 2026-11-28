@@ -12,6 +12,10 @@ All notable changes to this project are documented here. The format follows
   differentiated with respect to the picture.
 
 ### Added
+- **A detection's score can be explained** — the detector graph writes the detector's own answer under `raw`, and
+  `examples/package_torchvision.yaml` declares it as the `model_output` stage. Its scores keep their gradient graph
+  (`matrainer.model_stages.AnalysisModel.forward`), so one detection's score can be differentiated with respect to
+  the picture.
 - **A torchvision detector as a model package with stages** — `raidar/graphs/torchvision_detector.model.yaml` runs
   the detector on one record and writes, beside its boxes, the backbone's last feature map and the frame the network
   saw the picture in; `examples/package_torchvision.yaml` writes it as a package declaring `model_input`,

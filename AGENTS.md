@@ -43,6 +43,10 @@ hooks, model wrappers, the FCOS spec, registrations and configs.
 - `TorchVisionDetectionModel`'s eval forward never sets the gradient mode: the caller does (the loops and
   `ModelPredict` turn gradients off, `AnalysisModel.forward` asks for them)
   (`tests/test_staged_package.py::test_the_feature_map_can_be_differentiated_with_respect_to_the_picture`).
+- The detector graph's `raw` entry is the `model_output` stage: the wrapper's own answer per picture (`boxes`,
+  `scores`, `labels`, on the picture as handed in), `per: detection` because the detector picks its rows. Its scores
+  keep their graph; `_decode` never detaches them
+  (`tests/test_staged_package.py::test_a_detections_score_can_be_differentiated_with_respect_to_the_picture`).
 
 ## Backends
 

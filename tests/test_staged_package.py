@@ -58,7 +58,8 @@ def _record() -> Dict[str, Any]:
 
 def test_the_example_declares_the_stages_the_graph_gives(package: str) -> None:
     stages = AnalysisModel(package).stages()
-    assert list(stages) == ["model_input", "feature_map", "output"]
+    assert list(stages) == ["model_input", "feature_map", "model_output", "output"]
+    assert stages["model_output"].per == "detection" and stages["model_output"].frame == "record"
     assert stages["feature_map"].more == {"stride": 32} and stages["feature_map"].frame == "model"
 
 
@@ -107,7 +108,7 @@ def test_the_feature_maps_space_does_not_depend_on_the_score_cut(package: str) -
 
 def test_the_feature_map_can_be_differentiated_with_respect_to_the_picture(package: str) -> None:
     model = AnalysisModel(package, overrides=_SMALL)
-    assert model.gradient_paths() == [("model_input", "feature_map")]
+    assert model.gradient_paths() == [("model_input", "feature_map"), ("model_input", "model_output")]
     picture = model.transform(_record(), to="model_input").clone().requires_grad_()
 
     features = model.forward([picture], to="feature_map")  # a detector's batch is a list of pictures
@@ -121,3 +122,19 @@ def test_the_feature_map_can_be_differentiated_with_respect_to_the_picture(packa
     assert isinstance(inner, TorchVisionDetectionModel) and inner.detector is not None and not inner.training
     with pytest.raises(ValueError, match="keeps no gradients"):
         model.forward([picture], to="output")
+
+
+def test_a_detections_score_can_be_differentiated_with_respect_to_the_picture(package: str) -> None:
+    model = AnalysisModel(package, overrides=_SMALL)
+    record = _record()
+    picture = model.transform(record, to="model_input").clone().requires_grad_()
+
+    (answer,) = model.forward(picture[None], to="model_output")  # a batch of one picture, stacked
+    assert sorted(answer) == ["boxes", "labels", "scores"] and len(answer["scores"]) > 0
+    answer["scores"][0].backward()
+    assert picture.grad is not None and picture.grad.shape == picture.shape and float(picture.grad.abs().sum()) > 0
+
+    stored = model.transform(record, to="model_output")  # the same answer as arrays, beside the prediction
+    np.testing.assert_allclose(stored["scores"], answer["scores"].detach().numpy(), rtol=1e-5)
+    predictions = model.transform(record)
+    np.testing.assert_allclose(np.asarray(predictions.boxes), stored["boxes"], rtol=1e-5, atol=1e-4)
