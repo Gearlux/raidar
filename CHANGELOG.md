@@ -27,7 +27,13 @@ All notable changes to this project are documented here. The format follows
 - **RF-DETR's own checkpoint as a model package with stages** — `raidar/graphs/rfdetr_detector.model.yaml` runs
   `RFDETRPredictor` on one record and writes, beside its boxes, the backbone's projected feature map and the frame
   the network saw the picture in; `examples/package_rfdetr.yaml` writes it as a package with the stages
-  `model_input`, `feature_map`, `model_output` and `output`. Values only: RF-DETR's `predict` keeps no gradient.
+  `model_input`, `feature_map`, `model_output` and `output`.
+- **A gradient through `RFDETRPredictor`** — with the caller's gradient mode on and a picture that requires a
+  gradient, the predictor answers `boxes`, `scores` and `labels` with their graph, so a detection's score or a
+  module inside the network can be differentiated with respect to the picture, for any checkpoint it loads (a
+  `seg-*` model, any `group_detr`). The numbers are `predict`'s own: the answer comes from
+  `raidar.rfdetr.predict_as_tensors`, `predict`'s steps as torch, which the package compiler's lowering runs too.
+  A prediction is unchanged, and so is a call that only left gradients on.
 - `last_frames()` on `RFDETRModel`, `RFDETRPredictor` and `HuggingFaceDetectionModel` — per picture of the last
   call, the step from the picture as handed in to the one the network saw, read from what the library did.
 - `RFDETRPredictor.get_submodule(path)` — a module of RF-DETR's network, so a prediction step can write its output

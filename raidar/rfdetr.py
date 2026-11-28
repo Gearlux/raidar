@@ -598,8 +598,14 @@ class RFDETRPredictor:
 
     For an analysis that reads the model at a stage (``ModelPredict(model_frame=, taps=)``): :meth:`last_frames`
     says where the network saw each picture, and :meth:`get_submodule` gives a module of the library's network, so
-    its output can be written beside the prediction. Values only — RF-DETR's ``predict`` runs in inference mode and
-    answers numpy arrays, so no gradient reaches the picture; :class:`RFDETRModel` is the wrapper that keeps one.
+    its output can be written beside the prediction.
+
+    RF-DETR's ``predict`` runs in inference mode and answers numpy arrays, so it keeps no gradient. A caller that
+    asks for one — its gradient mode on, and a picture that requires a gradient — is answered from
+    :func:`predict_as_tensors` instead: ``predict``'s steps as torch, the ones the package compiler runs, under
+    autograd. The numbers are ``predict``'s own; the answer is ``boxes``, ``scores`` and ``labels`` (a mask is a
+    cut at zero, with nothing to differentiate), and every picture is then a float tensor. Any other call is
+    ``predict``.
 
     Args:
         checkpoint_path: The RF-DETR checkpoint to predict with (``checkpoint_best_total.pth`` or
@@ -751,36 +757,42 @@ class RFDETRPredictor:
     def __call__(self, images: List[Any]) -> List[Dict[str, Tensor]]:
         rf = self.solidify()
         pictures = [_rgb_picture(image) for image in images]
-        # `predict` resizes one call's pictures to ONE size: the pictures go in one call per size they need, and their
-        # answers back in the order given.
-        by_size: Dict[Tuple[int, int], List[int]] = {}
         handed: List[Tuple[int, int]] = []
-        for index, picture in enumerate(pictures):
+        for picture in pictures:
             height, width = picture.shape[-2:] if isinstance(picture, Tensor) else picture.shape[:2]
             handed.append((int(height), int(width)))
-            by_size.setdefault(self.input_size(int(height), int(width)), []).append(index)
-        detections: List[Any] = [None] * len(pictures)
+        # A gradient is asked by the caller's gradient mode AND a picture that requires one: a caller that only left
+        # gradients on gets the prediction it always got.
+        asked = torch.is_grad_enabled() and any(isinstance(p, Tensor) and p.requires_grad for p in pictures)
+        # `predict` resizes one call's pictures to ONE size: the pictures go in one call per size they need. The
+        # steps that keep a gradient take one stacked batch: one call per size the pictures have. Either way the
+        # answers go back in the order given.
+        groups: Dict[Tuple[int, int], List[int]] = {}
+        for index, size in enumerate(handed):
+            groups.setdefault(size if asked else self.input_size(*size), []).append(index)
+        answers: List[Any] = [None] * len(pictures)
         frames: Dict[int, FrameStep] = {}
         self._frames = []
-        for size, indices in by_size.items():
+        for size, indices in groups.items():
             self._network_size = None
-            found_here = rf.predict(
-                [pictures[i] for i in indices],
-                threshold=self.score_threshold,
-                include_source_image=False,
-                shape=size,
-            )
-            for i, found in zip(indices, found_here if isinstance(found_here, list) else [found_here]):
-                detections[i] = found
+            group = [pictures[i] for i in indices]
+            found_here = self._with_gradients(rf, group) if asked else self._predicted(rf, group, size)
+            for i, found in zip(indices, found_here):
+                answers[i] = found
             if self._network_size is not None:  # what the network was handed in this call, beside each picture
                 seen_height, seen_width = (int(side) for side in self._network_size)
                 for i in indices:
                     frames[i] = (seen_width / handed[i][1], seen_height / handed[i][0], 0.0, 0.0)
         if len(frames) == len(pictures):
             self._frames = [frames[i] for i in range(len(pictures))]
+        return cast(List[Dict[str, Tensor]], answers)
+
+    def _predicted(self, rf: Any, pictures: List[Any], size: Tuple[int, int]) -> List[Dict[str, Tensor]]:
+        """RF-DETR's own ``predict`` on pictures that need one size at the network: each picture's answer."""
+        found_here = rf.predict(pictures, threshold=self.score_threshold, include_source_image=False, shape=size)
         known = len(rf.class_names)
         outputs: List[Dict[str, Tensor]] = []
-        for found in detections:
+        for found in found_here if isinstance(found_here, list) else [found_here]:
             keep = np.asarray(found.class_id) < known
             out = {
                 "boxes": torch.as_tensor(np.asarray(found.xyxy, dtype=np.float32)[keep]).reshape(-1, 4),
@@ -791,6 +803,97 @@ class RFDETRPredictor:
                 out["masks"] = torch.as_tensor(np.asarray(found.mask, dtype=bool)[keep])
             outputs.append(out)
         return outputs
+
+    def _with_gradients(self, rf: Any, pictures: List[Any]) -> List[Dict[str, Tensor]]:
+        """The answer that keeps its graph, for pictures of one size: :func:`predict_as_tensors` under autograd,
+        each picture's kept rows of ``boxes``, ``scores`` and ``labels``."""
+        if not all(isinstance(picture, Tensor) for picture in pictures):
+            raise ValueError(
+                "RFDETRPredictor: a gradient is asked (a picture requires one), and another picture of the call is "
+                "a uint8 array — hand every picture as a float tensor in 0..1"
+            )
+        device = rf.model.device
+        # `predict` places the network on its device and puts it in eval mode, on every call; a gradient may be the
+        # first thing asked of a model just built, which is still in training mode.
+        network = cast(nn.Module, rf.model.model).to(device).eval()
+        mean = torch.tensor(list(rf.means), dtype=torch.float32, device=device).view(1, -1, 1, 1)
+        std = torch.tensor(list(rf.stds), dtype=torch.float32, device=device).view(1, -1, 1, 1)
+        counted = self._counted_slots(rf).to(device) if self.score_mode == "any_class" else None
+        batch = torch.stack([picture.to(device) for picture in pictures])
+        found = predict_as_tensors(self, batch, network, mean, std, counted)
+        return [
+            {name: found[name][row][found["keep"][row]] for name in ("boxes", "scores", "labels")}
+            for row in range(len(pictures))
+        ]
+
+
+def predict_as_tensors(
+    model: RFDETRPredictor,
+    pictures: Tensor,
+    network: nn.Module,
+    mean: Tensor,
+    std: Tensor,
+    counted: Optional[Tensor] = None,
+) -> Dict[str, Any]:
+    """RF-DETR's ``predict`` as torch, on one batch of pictures of one size: fixed rows out, nothing turned to numpy.
+
+    ``RFDETR.predict`` step for step — the bilinear resize to the predictor's ``input_size`` without antialiasing
+    (the picture's own size for a predictor with ``keep_picture_size``, where the resize changes nothing), the
+    normalization, the network, the library's own top-k selection and box scaling — with the one thing a traced
+    program cannot do, the score filter that changes the row count, left as a ``keep`` mask over the fixed
+    ``num_select`` rows. The ``any_class`` score mode is the predictor's own logit rewrite, applied before the
+    selection exactly as the predictor applies it. It has two callers, and nothing else may be a second copy of
+    ``predict``: the package compiler's lowering, which traces it, and the predictor itself when a gradient is
+    asked, which runs it under autograd. Both are held to ``predict``'s own answer.
+
+    Args:
+        model: The predictor: its score cut, score mode and ``input_size``.
+        pictures: ``[B, 3, H, W]`` floats in 0..1.
+        network: RF-DETR's network, as the caller runs it (the compiler hands its traceable form).
+        mean: The normalization's means, ``[1, 3, 1, 1]``.
+        std: The normalization's deviations, ``[1, 3, 1, 1]``.
+        counted: The slots the ``any_class`` score counts (``RFDETRPredictor._counted_slots``); read in that mode.
+
+    Returns:
+        ``boxes`` ``[B, K, 4]`` xyxy in the pictures' pixels, ``scores`` ``[B, K]``, ``labels`` ``[B, K]``, ``keep``
+        ``[B, K]`` (above the cut and a class of the vocabulary), ``class_count``, and for a segmenting model
+        ``mask_logits`` ``[B, K, Hm, Wm]``: the selected rows' logits at the mask head's own resolution.
+    """
+    rf = model.solidify()
+    batch = pictures.shape[0]
+    # The size the predictor resizes to: the square of the resolution, or the picture's aspect for a model trained
+    # keeping it. Under a trace it is read once: a picture's size is fixed in a compiled package.
+    size = model.input_size(int(pictures.shape[-2]), int(pictures.shape[-1]))
+    resized = torch.nn.functional.interpolate(
+        pictures, size=size, mode="bilinear", align_corners=False, antialias=False
+    )
+    outputs = network(nested((resized - mean) / std))
+    masks = None
+    if isinstance(outputs, tuple):
+        logits, pred_boxes = outputs[1], outputs[0]
+        if len(outputs) == 3 and not getattr(getattr(rf.model, "args", None), "use_grouppose_keypoints", False):
+            masks = outputs[2]
+    else:
+        logits, pred_boxes = outputs["pred_logits"], outputs["pred_boxes"]
+        masks = outputs.get("pred_masks")
+    if model.score_mode == "any_class":
+        logits = _any_class_logits(logits, cast(Tensor, counted))
+    postprocess = rf.model.postprocess
+    postprocess = getattr(postprocess, "inner", postprocess)  # the predictor's any-class wrapper holds the library's
+    scores, labels, selected = postprocess._select_topk(logits)
+    height = torch.zeros(batch, dtype=torch.float32, device=pictures.device) + pictures.shape[-2]
+    width = torch.zeros(batch, dtype=torch.float32, device=pictures.device) + pictures.shape[-1]
+    target_sizes = torch.stack([height, width], dim=1)
+    boxes = type(postprocess)._gather_and_scale_boxes(pred_boxes, selected, target_sizes)
+    known = len(rf.class_names)
+    keep = (scores > float(model.score_threshold)) & (labels < known)
+    found: Dict[str, Any] = {"boxes": boxes, "scores": scores, "labels": labels, "keep": keep, "class_count": known}
+    if masks is not None:
+        # The selected rows' mask logits at the head's resolution, gathered as the library gathers them; the upsample
+        # to the picture and the cut at zero happen where the record is rebuilt, so the artifact stays bounded.
+        index = selected.unsqueeze(-1).unsqueeze(-1).expand(-1, -1, masks.shape[-2], masks.shape[-1])
+        found["mask_logits"] = torch.gather(masks, 1, index)
+    return found
 
 
 #: The longest side RF-DETR's validation resize allows a picture trained keeping its aspect (its ``max_size``).
@@ -838,4 +941,5 @@ __all__ = [
     "_build_rfdetr_targets",
     "_decode_rfdetr_predictions",
     "nested",
+    "predict_as_tensors",
 ]

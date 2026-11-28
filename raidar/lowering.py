@@ -1,9 +1,11 @@
 """The compiler's view of raidar's RF-DETR predictor: the library's own inference path as torch, fixed-size.
 
-Installed by the ``[compile]`` extra and listed under the entry-point group ``torpaido.lowerings``. The lowering
-mirrors ``RFDETR.predict`` step for step — the bilinear resize to the predictor's ``input_size`` without antialiasing
+Installed by the ``[compile]`` extra and listed under the entry-point group ``torpaido.lowerings``. The steps are
+:func:`raidar.rfdetr.predict_as_tensors` — the predictor runs the same ones when a gradient is asked — and the
+lowering hands them the compiler's network and buffers. They
+mirror ``RFDETR.predict`` step for step — the bilinear resize to the predictor's ``input_size`` without antialiasing
 (the picture's own size for a predictor with ``keep_picture_size``, where the resize changes nothing),
-the ImageNet normalization, the network, the library's own top-k selection and box scaling — and replaces the
+the ImageNet normalization, the network, the library's own top-k selection and box scaling — and replace the
 one thing an exported program cannot do, the score filter that changes the row count, with a ``keep`` mask over
 the fixed ``num_select`` rows. A segmenting model's mask logits leave as the selected rows' ``[B, K, Hm, Wm]``
 at the mask head's own resolution — the upsample to the picture and the cut at zero are the consumer's, as the
@@ -33,7 +35,7 @@ import torch.nn.functional as F
 from torch import Tensor, nn
 from torpaido.lowering import Context, lowers_model
 
-from raidar.rfdetr import RFDETRPredictor, _any_class_logits, nested
+from raidar.rfdetr import RFDETRPredictor, nested, predict_as_tensors
 
 __all__ = ["lower_rfdetr_predictor", "nested", "traceable"]
 
@@ -63,41 +65,7 @@ def traceable(network: nn.Module) -> nn.Module:
 def lower_rfdetr_predictor(model: RFDETRPredictor, pictures: Tensor, ctx: Context) -> Dict[str, Any]:
     rf = model.solidify()
     network = ctx.module("network", traceable(rf.model.model))
-    batch = pictures.shape[0]
-    # The size the predictor resizes to: the square of the resolution, or the picture's aspect for a model trained
-    # keeping it. A picture's size is fixed in a compiled package (the picture step resizes to it), so it is read
-    # once, at the trace.
-    size = model.input_size(int(pictures.shape[-2]), int(pictures.shape[-1]))
-    resized = torch.nn.functional.interpolate(
-        pictures, size=size, mode="bilinear", align_corners=False, antialias=False
-    )
     mean = ctx.buffer("mean", lambda: torch.tensor(list(rf.means), dtype=torch.float32).view(1, -1, 1, 1))
     std = ctx.buffer("std", lambda: torch.tensor(list(rf.stds), dtype=torch.float32).view(1, -1, 1, 1))
-    outputs = network(nested((resized - mean) / std))
-    masks = None
-    if isinstance(outputs, tuple):
-        logits, pred_boxes = outputs[1], outputs[0]
-        if len(outputs) == 3 and not getattr(getattr(rf.model, "args", None), "use_grouppose_keypoints", False):
-            masks = outputs[2]
-    else:
-        logits, pred_boxes = outputs["pred_logits"], outputs["pred_boxes"]
-        masks = outputs.get("pred_masks")
-    if model.score_mode == "any_class":
-        counted = ctx.buffer("counted", lambda: model._counted_slots(rf))
-        logits = _any_class_logits(logits, counted)
-    postprocess = rf.model.postprocess
-    postprocess = getattr(postprocess, "inner", postprocess)  # the predictor's any-class wrapper holds the library's
-    scores, labels, selected = postprocess._select_topk(logits)
-    height = torch.zeros(batch, dtype=torch.float32, device=pictures.device) + pictures.shape[-2]
-    width = torch.zeros(batch, dtype=torch.float32, device=pictures.device) + pictures.shape[-1]
-    target_sizes = torch.stack([height, width], dim=1)
-    boxes = type(postprocess)._gather_and_scale_boxes(pred_boxes, selected, target_sizes)
-    known = len(rf.class_names)
-    keep = (scores > float(model.score_threshold)) & (labels < known)
-    found: Dict[str, Any] = {"boxes": boxes, "scores": scores, "labels": labels, "keep": keep, "class_count": known}
-    if masks is not None:
-        # The selected rows' mask logits at the head's resolution, gathered as the library gathers them; the upsample
-        # to the picture and the cut at zero happen where the record is rebuilt, so the artifact stays bounded.
-        index = selected.unsqueeze(-1).unsqueeze(-1).expand(-1, -1, masks.shape[-2], masks.shape[-1])
-        found["mask_logits"] = torch.gather(masks, 1, index)
-    return found
+    counted = ctx.buffer("counted", lambda: model._counted_slots(rf)) if model.score_mode == "any_class" else None
+    return predict_as_tensors(model, pictures, network, mean, std, counted)

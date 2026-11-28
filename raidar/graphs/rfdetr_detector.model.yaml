@@ -10,8 +10,9 @@
 # matrainer.model_stages.PoolBoxes needs to give a labelled box a feature vector.
 #
 # `raw` writes the predictor's own answer (boxes, scores, labels, and masks for a seg-* model) beside the
-# prediction. It is the entry of the `model_output` stage. Values only: RF-DETR's predict runs in inference mode,
-# so no stage of this graph can be differentiated with respect to the picture.
+# prediction. It is the entry of the `model_output` stage. Asked for a gradient (the caller's gradient mode on, a
+# picture that requires one), the predictor answers boxes, scores and labels with their graph, so a detection's
+# score and the feature map can be differentiated with respect to the picture.
 flow:
   copy:
     op: !class:recordstream.ops.structure.CopyField {src: image, dst: model_input}

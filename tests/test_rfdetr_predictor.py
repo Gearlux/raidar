@@ -67,6 +67,27 @@ def aspect_checkpoint(tmp_path_factory: Any) -> str:
     return str(path)
 
 
+@pytest.fixture(scope="module")
+def detection_checkpoint(tmp_path_factory: Any) -> str:
+    """A nano detector at 96 px, 3 classes — random weights: a checkpoint whose model answers no masks."""
+    import rfdetr
+
+    rf = rfdetr.RFDETRNano(num_classes=3, pretrain_weights=None, resolution=96, device="cpu")
+    path = tmp_path_factory.mktemp("detection") / "checkpoint_best_total.pth"
+    network = rf.model.model
+    assert network is not None
+    torch.save(
+        {
+            "model": network.state_dict(),
+            "args": {"class_names": CLASS_NAMES},
+            "model_name": "RFDETRNano",
+            "model_config": rf.model_config.model_dump(),
+        },
+        path,
+    )
+    return str(path)
+
+
 def _input_sizes(model: RFDETRPredictor, pictures: List[Any]) -> List[tuple]:
     """The (height, width) the network was handed, one per forward call, for these pictures."""
     seen: List[tuple] = []
@@ -527,8 +548,8 @@ class TestWhereTheNetworkSawThePicture:
 
 
 class TestTheStageApi:
-    """Under ``ModelPredict``: the network's frame and a module inside the network reach the record. No gradient
-    does — RF-DETR's ``predict`` runs in inference mode and answers numpy arrays."""
+    """Under ``ModelPredict``: the network's frame and a module inside the network reach the record, and a forward
+    that asks for gradients gets them."""
 
     @staticmethod
     def _op(model: RFDETRPredictor) -> ModelPredict:
@@ -556,9 +577,112 @@ class TestTheStageApi:
         with pytest.raises(ValueError, match="no.such.module"):
             op({"image": torch.rand(3, 96, 96)})
 
-    def test_rf_detrs_own_predict_keeps_no_gradient(self, predictor: RFDETRPredictor) -> None:
-        """Asked for gradients, neither the answer nor a tapped module carries a graph."""
+    def test_a_score_and_a_tapped_module_can_be_differentiated_with_respect_to_the_picture(
+        self, predictor: RFDETRPredictor
+    ) -> None:
         picture = torch.rand(3, 100, 140, requires_grad=True)
         (answer,), tapped = self._op(predictor).forward([picture], gradients=True)
-        assert not answer["scores"].requires_grad
-        assert not tapped["feature_map"].requires_grad
+        assert tuple(tapped["feature_map"].shape) == (1, 256, 8, 8) and len(answer["scores"]) > 0
+        (of_the_score,) = torch.autograd.grad(answer["scores"][0], picture, retain_graph=True)
+        assert of_the_score.shape == picture.shape and float(of_the_score.abs().sum()) > 0
+        (of_the_map,) = torch.autograd.grad(tapped["feature_map"].abs().sum(), picture)
+        assert of_the_map.shape == picture.shape and float(of_the_map.abs().sum()) > 0
+
+    def test_a_forward_that_asks_for_no_gradients_keeps_none(self, predictor: RFDETRPredictor) -> None:
+        """The caller's gradient mode decides: off, the answer is RF-DETR's own ``predict``'s, masks and all."""
+        (answer,), tapped = self._op(predictor).forward([torch.rand(3, 100, 140, requires_grad=True)])
+        assert not answer["scores"].requires_grad and not tapped["feature_map"].requires_grad
+        assert "masks" in answer
+
+
+def _cut_keeping_twenty(path: str, picture: torch.Tensor, **settings: Any) -> float:
+    """A score cut that keeps about twenty detections of ``picture``: random weights score low, and a cut that
+    keeps every row would not hold the gradient answer to the cut."""
+    every = RFDETRPredictor(checkpoint_path=path, score_threshold=0.0, **settings).eval().to("cpu")
+    with torch.no_grad():
+        (found,) = every([picture])
+    return float(torch.sort(found["scores"], descending=True).values[20])
+
+
+class TestAGradientWhenOneIsAsked:
+    """With the caller's gradient mode on and a picture that requires a gradient, the predictor answers from the
+    steps the package compiler runs — RF-DETR's ``predict`` as torch, under autograd — so a score can be
+    differentiated with respect to the picture. The numbers are ``predict``'s own. Any other call is ``predict``."""
+
+    @pytest.mark.parametrize(
+        "which, size, settings",
+        [
+            ("seg_checkpoint", (100, 140), {}),
+            ("seg_checkpoint", (100, 140), {"score_mode": "any_class"}),
+            ("aspect_checkpoint", (200, 100), {}),
+            ("seg_checkpoint", (240, 48), {"keep_picture_size": True}),
+            ("detection_checkpoint", (100, 140), {}),
+        ],
+        ids=["square", "any_class", "aspect kept", "kept size", "detector"],
+    )
+    def test_the_answer_with_a_gradient_is_rf_detrs_own(
+        self, which: str, size: tuple, settings: Dict[str, Any], request: Any
+    ) -> None:
+        picture = torch.rand(3, *size, generator=torch.Generator().manual_seed(7))
+        path = request.getfixturevalue(which)
+        cut = _cut_keeping_twenty(path, picture, **settings)
+        with torch.no_grad():
+            (library,) = RFDETRPredictor(checkpoint_path=path, score_threshold=cut, **settings)([picture])
+        # A predictor of its own, so the gradient is the FIRST thing asked of it: a model just built is still in
+        # training mode and not yet on its device, both of which RF-DETR's ``predict`` sees to on every call.
+        fresh = RFDETRPredictor(checkpoint_path=path, score_threshold=cut, **settings)
+        asked = picture.clone().requires_grad_()
+        with torch.enable_grad():
+            (ours,) = fresh([asked])
+        assert len(library["scores"]) > 0
+        assert sorted(ours) == ["boxes", "labels", "scores"], "no masks: a cut at zero has nothing to differentiate"
+        assert torch.equal(ours["labels"], library["labels"])
+        assert torch.allclose(ours["scores"].detach(), library["scores"], atol=1e-6)
+        assert torch.allclose(ours["boxes"].detach(), library["boxes"], atol=1e-4)
+        ours["scores"][0].backward()
+        assert asked.grad is not None and float(asked.grad.abs().sum()) > 0
+
+    def test_pictures_of_several_sizes_each_get_their_answer_and_their_step_in_order(self, seg_checkpoint: str) -> None:
+        model = RFDETRPredictor(checkpoint_path=seg_checkpoint, score_threshold=0.0).eval().to("cpu")
+        pictures = [torch.rand(3, 100, 140), torch.rand(3, 64, 80), torch.rand(3, 100, 140)]
+        with torch.no_grad():
+            library = model(pictures)
+        asked = [picture.clone().requires_grad_() for picture in pictures]
+        with torch.enable_grad():
+            ours = model(asked)
+        wide, small = (96 / 140, 96 / 100, 0.0, 0.0), (96 / 80, 96 / 64, 0.0, 0.0)
+        assert np.allclose(model.last_frames(), [wide, small, wide])
+        assert len(ours) == 3
+        for mine, expected in zip(ours, library):
+            assert torch.allclose(mine["scores"].detach(), expected["scores"], atol=1e-6)
+            assert torch.allclose(mine["boxes"].detach(), expected["boxes"], atol=1e-4)
+        ours[0]["scores"][0].backward()
+        assert asked[0].grad is not None and float(asked[0].grad.abs().sum()) > 0
+        for other in asked[1:]:
+            assert other.grad is None or float(other.grad.abs().sum()) == 0, "another picture's score moves nothing"
+
+    def test_asked_for_a_gradient_rf_detrs_predict_is_not_called(self, seg_checkpoint: str, monkeypatch: Any) -> None:
+        model = RFDETRPredictor(checkpoint_path=seg_checkpoint, score_threshold=0.0).eval().to("cpu")
+        calls = TestKeepPictureSize._shapes(model, monkeypatch)
+        with torch.enable_grad():
+            (found,) = model([torch.rand(3, 100, 140, requires_grad=True)])
+        assert calls == [] and found["scores"].requires_grad
+
+    def test_gradients_on_but_no_picture_requiring_one_is_rf_detrs_predict(
+        self, seg_checkpoint: str, monkeypatch: Any
+    ) -> None:
+        """A caller that only left gradients on gets the prediction it always got, masks included."""
+        model = RFDETRPredictor(checkpoint_path=seg_checkpoint, score_threshold=0.0).eval().to("cpu")
+        calls = TestKeepPictureSize._shapes(model, monkeypatch)
+        with torch.enable_grad():
+            (found,) = model([torch.rand(3, 100, 140)])
+        assert calls == [(96, 96)] and "masks" in found and not found["scores"].requires_grad
+
+    def test_gradients_off_is_rf_detrs_predict_whatever_the_picture_requires(
+        self, seg_checkpoint: str, monkeypatch: Any
+    ) -> None:
+        model = RFDETRPredictor(checkpoint_path=seg_checkpoint, score_threshold=0.0).eval().to("cpu")
+        calls = TestKeepPictureSize._shapes(model, monkeypatch)
+        with torch.no_grad():
+            (found,) = model([torch.rand(3, 100, 140, requires_grad=True)])
+        assert calls == [(96, 96)] and "masks" in found and not found["scores"].requires_grad

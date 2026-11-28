@@ -856,11 +856,25 @@ wrapper says where its library put the picture (`last_frames()`), read from what
 |---|---|---|---|
 | `TorchVisionDetectionModel` | resized by torchvision's own transform | `detector.backbone.body.layer4` (32 px a cell) | a score, a tapped module |
 | `RFDETRModel` | as handed in: it takes pictures at its resolution only | `detector.backbone.0.projector.stages.0` (one cell per 16 px patch) | a score, a tapped module |
-| `RFDETRPredictor` | stretched by RF-DETR's `predict` to the size its training validated on | `backbone.0.projector.stages.0` (one cell per patch: 16 px, 12 px for a `seg-*` model) | none: RF-DETR's `predict` runs in inference mode |
+| `RFDETRPredictor` | stretched by RF-DETR's `predict` to the size its training validated on | `backbone.0.projector.stages.0` (one cell per patch: 16 px, 12 px for a `seg-*` model) | a score, a tapped module (see below) |
 | `HuggingFaceDetectionModel` | resized, and for some checkpoints padded, by the checkpoint's processor | the checkpoint's own, e.g. `model.decoder_input_proj.2` of RT-DETRv2 (32 px a cell) | a score, a tapped module |
 
 No wrapper sets the gradient mode: a prediction step turns gradients off, an analysis that asks for them
-(`matrainer.model_stages.AnalysisModel.forward`) gets them where the table says so.
+(`matrainer.model_stages.AnalysisModel.forward`) gets them.
+
+RF-DETR's own `predict` keeps no gradient: it runs in inference mode and answers numpy arrays. So when a gradient
+is asked of `RFDETRPredictor` — the caller's gradient mode on, and a picture that requires one — it answers from
+`predict`'s steps as torch (`raidar.rfdetr.predict_as_tensors`, what the package compiler runs), under autograd:
+
+```python
+x = picture.clone().requires_grad_()           # [3, H, W] floats in 0..1
+with torch.enable_grad():
+    (found,) = predictor([x])                  # boxes, scores, labels: predict's own numbers, with their graph
+found["scores"][0].backward()                  # x.grad: what moved the top detection's score
+```
+
+The answer then holds no `masks` (a mask is a cut at zero, with nothing to differentiate). Any other call — a
+prediction, or gradients left on with no picture requiring one — is `predict`, masks included.
 
 Two examples write a model package with the stages `model_input`, `feature_map`, `model_output` and `output`:
 `examples/package_torchvision.yaml` (a torchvision detector) and `examples/package_rfdetr.yaml` (one of RF-DETR's

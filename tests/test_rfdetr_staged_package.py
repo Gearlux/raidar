@@ -2,8 +2,8 @@
 
 A nano detector with random weights, saved in the shape RF-DETR's training writes, stands in for a trained one.
 What is checked is the chain an analysis relies on: the package's own graph gives the feature map, the predictor
-says where RF-DETR's network saw the picture, and a box stated on the stored picture is pooled from the right cells
-of that map. What the package cannot give is checked too: RF-DETR's ``predict`` keeps no gradient.
+says where RF-DETR's network saw the picture, a box stated on the stored picture is pooled from the right cells
+of that map, and the feature map and a detection's score can be differentiated with respect to the picture.
 """
 
 from pathlib import Path
@@ -102,14 +102,33 @@ def test_a_labelled_box_is_pooled_from_its_own_cells(package: str) -> None:
     assert not np.allclose(pooled[0], pooled[1], rtol=1e-2, atol=0.0)
 
 
-def test_the_package_keeps_no_gradient(package: str) -> None:
-    """The graph names the pairs a forward would run; RF-DETR's ``predict`` runs in inference mode, so the forward
-    itself refuses — the caller hears it from the stage API, in its own words."""
+def test_the_feature_map_can_be_differentiated_with_respect_to_the_picture(package: str) -> None:
     model = AnalysisModel(package, overrides=_SETTINGS)
     assert model.gradient_paths() == [("model_input", "feature_map"), ("model_input", "model_output")]
     picture = model.transform(_record(), to="model_input").clone().requires_grad_()
-    for stage in ("feature_map", "model_output"):
-        with pytest.raises(ValueError, match="without a gradient graph"):
-            model.forward([picture], to=stage)
-    features = model.forward([picture], to="feature_map", gradients=False)
+
+    features = model.forward([picture], to="feature_map")  # a detector's batch is a list of pictures
     assert tuple(features.shape) == (1, 256, 6, 6)
+    stored = model.transform(_record(), to="feature_map")  # the same map as a prediction writes it
+    scale = float(np.abs(stored).max())
+    np.testing.assert_allclose(features[0].detach().numpy(), stored, rtol=0, atol=1e-4 * scale)
+    features.abs().sum().backward()
+    assert picture.grad is not None and picture.grad.shape == picture.shape and float(picture.grad.abs().sum()) > 0
+
+    with pytest.raises(ValueError, match="keeps no gradients"):
+        model.forward([picture], to="output")
+
+
+def test_a_detections_score_can_be_differentiated_with_respect_to_the_picture(package: str) -> None:
+    model = AnalysisModel(package, overrides=_SETTINGS)
+    record = _record()
+    picture = model.transform(record, to="model_input").clone().requires_grad_()
+
+    (answer,) = model.forward([picture], to="model_output")
+    assert sorted(answer) == ["boxes", "labels", "scores"] and len(answer["scores"]) > 0
+    answer["scores"][0].backward()
+    assert picture.grad is not None and picture.grad.shape == picture.shape and float(picture.grad.abs().sum()) > 0
+
+    stored = model.transform(record, to="model_output")  # the same answer as a prediction writes it
+    np.testing.assert_allclose(stored["scores"], answer["scores"].detach().numpy(), rtol=1e-5)
+    np.testing.assert_allclose(stored["boxes"], answer["boxes"].detach().numpy(), rtol=1e-5, atol=1e-4)

@@ -12,8 +12,8 @@
 #
 # gives every labelled box of `target` a feature vector (`box_latent`), also a box the detector missed.
 #
-# No stage of this package can be differentiated with respect to the picture: RF-DETR's own predict keeps no
-# gradient, and matrainer.model_stages.AnalysisModel.forward says so when asked.
+# `model_output` is the predictor's own answer, each detection's score differentiable with respect to the picture
+# (matrainer.model_stages.AnalysisModel.forward), so a detection can be explained by a map over the picture.
 checkpoint: ""
 
 runnable: !class:matrainer.model_package.PackageModel

@@ -63,10 +63,16 @@ hooks, model wrappers, the FCOS spec, registrations and configs.
   decorator keeps — never its body rebuilt from `_select_topk` and `_gather_and_scale_boxes`, never a gradient mode
   of raidar's. Under `no_grad` the answer is the library's, bit for bit
   (`tests/test_rfdetr.py::TestTheStageApi`). §18.
-- `RFDETRPredictor` gives values, never a gradient: `get_submodule` hands `ModelPredict(taps=)` a module of the
-  library's network, and RF-DETR's `predict` runs in inference mode and answers numpy arrays. Never copy `predict`'s
-  resize or tail to make a gradient pass; the wrapper that keeps one is `RFDETRModel`
-  (`tests/test_rfdetr_predictor.py::TestTheStageApi::test_rf_detrs_own_predict_keeps_no_gradient`). §18.
+- `RFDETRPredictor.get_submodule` hands `ModelPredict(taps=)` a module of the library's network. RF-DETR's `predict`
+  keeps no gradient (inference mode, numpy arrays out), so a caller that ASKS for one — its gradient mode on AND a
+  picture that requires a gradient — is answered from `rfdetr.predict_as_tensors`, the steps the lowering traces,
+  under autograd: `boxes`, `scores`, `labels` of each picture's kept rows, never `masks`. Any other call is `predict`
+  (gradients on with no picture requiring one included: that caller keeps its masks). `predict_as_tensors` is the ONE
+  mirror of `predict`, with two callers; never a second copy, never `predict` un-gated by patching the library's
+  object. The gradient path does what `predict` does on every call and the mirror does not: the network on its
+  device and in eval mode (a model just built is in training mode — measured: other scores and row counts). Held to
+  `predict`'s own answer in the default run, the gradient asked FIRST of a fresh predictor
+  (`tests/test_rfdetr_predictor.py::TestAGradientWhenOneIsAsked`, `::TestTheStageApi`). §18.
 - `HuggingFaceDetectionModel` called with ONE list of pictures is a detector (`detect`): the checkpoint's processor,
   the model, the processor's `post_process_object_detection`, each picture answered in its own pixels — raidar
   shapes nothing and sets no gradient mode. A float picture is taken as already in 0..1, any other is the
@@ -75,8 +81,8 @@ hooks, model wrappers, the FCOS spec, registrations and configs.
   `::TestTheStageApi`, `::test_importing_the_module_imports_no_framework`). §18.
 - `raidar/graphs/rfdetr_detector.model.yaml` is the graph of one of RF-DETR's own checkpoints (`RFDETRPredictor`),
   written as a package by `examples/package_rfdetr.yaml`. Its feature map is the backbone's projection, one cell per
-  patch, so the example states the `stride` (16 px for a detection model, 12 px for a `seg-*` one); the package keeps
-  no gradient, and the stage API says so when asked (`tests/test_rfdetr_staged_package.py`).
+  patch, so the example states the `stride` (16 px for a detection model, 12 px for a `seg-*` one); its feature map
+  and a detection's score differentiate with respect to the picture (`tests/test_rfdetr_staged_package.py`).
 
 ## Backends
 
@@ -136,7 +142,8 @@ hooks, model wrappers, the FCOS spec, registrations and configs.
   copy `predict`'s tail. The no-object slot never counts; an unknown `any_class_excludes` name is refused at the build.
   §11. (`tests/test_rfdetr_predictor.py::TestTheAnyClassRewrite`, `::TestAnyClassScoring`)
 - `raidar.lowering` (the `[compile]` extra, entry point `torpaido.lowerings`) lowers `RFDETRPredictor` for the package
-  compiler as the library's own inference path, fixed-size: `interpolate(bilinear, antialias=False)` to the
+  compiler as the library's own inference path, fixed-size (the steps are `rfdetr.predict_as_tensors`, which the
+  predictor also runs when a gradient is asked; the lowering hands them the compiler's network and buffers): `interpolate(bilinear, antialias=False)` to the
   predictor's `input_size` (what `predict`'s `F.resize(antialias=False)` is; read at the trace), `(x - means) / stds`, the network, the library's
   `PostProcess._select_topk` and `_gather_and_scale_boxes` on its own outputs, and `keep = score > threshold & label <
   known` in place of the row-dropping cut; `any_class` reuses `_any_class_logits` and `_counted_slots`; a `seg-*`
