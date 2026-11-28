@@ -833,7 +833,6 @@ picture. A prediction step runs it as it runs any model:
 - !class:recordstream.ops.predict.ModelPredict
   model: !class:raidar.HuggingFaceDetectionModel
     model_name: PekingU/rtdetr_v2_r18vd   # a Hub name, or a folder holding a model and its processor
-    num_classes: 80
     score_threshold: 0.5                  # a detection scoring at or below this is dropped
   kind: detection
   key: model_input                        # [3, H, W] floats in 0..1 (a uint8 picture is rescaled by the processor)
@@ -844,6 +843,16 @@ picture. A prediction step runs it as it runs any model:
 The answer per picture is `{boxes, scores, labels}`, the boxes xyxy in that picture's own pixels, whatever size
 the processor gave the network. A call with the model's inputs by name (`pixel_values=`, `labels=`: what a trainer
 makes) still reaches the model itself.
+
+`num_classes` is left unset to predict: the head is then the checkpoint's own, weights included. A count is
+what a training gives, and a count the checkpoint does not have builds a NEW head of that width — untrained,
+with no error:
+
+| `num_classes` | on a checkpoint trained for 3 classes |
+|---|---|
+| unset | its own 3-class head, as saved |
+| `3` | the same head |
+| `5` | a new 5-class head with random weights (fine-tuning starts here) |
 
 ### Reading a detector inside — its feature map, its frame, a gradient
 
@@ -876,10 +885,11 @@ found["scores"][0].backward()                  # x.grad: what moved the top dete
 The answer then holds no `masks` (a mask is a cut at zero, with nothing to differentiate). Any other call — a
 prediction, or gradients left on with no picture requiring one — is `predict`, masks included.
 
-Two examples write a model package with the stages `model_input`, `feature_map`, `model_output` and `output`:
-`examples/package_torchvision.yaml` (a torchvision detector) and `examples/package_rfdetr.yaml` (one of RF-DETR's
-own checkpoint files). `matrainer.model_stages.PoolBoxes` then gives every labelled box a feature vector pooled
-from its own cells of the feature map — also a box the detector missed:
+Three examples write a model package with the stages `model_input`, `feature_map`, `model_output` and `output`:
+`examples/package_torchvision.yaml` (a torchvision detector), `examples/package_rfdetr.yaml` (one of RF-DETR's
+own checkpoint files) and `examples/package_huggingface.yaml` (a Hub checkpoint).
+`matrainer.model_stages.PoolBoxes` then gives every labelled box a feature vector pooled from its own cells of
+the feature map — also a box the detector missed:
 
 ```
 recordstream run examples/package_rfdetr.yaml --checkpoint runs/<experiment>/<run>/checkpoint_best_total.pth
@@ -889,6 +899,18 @@ recordstream run examples/package_rfdetr.yaml --checkpoint runs/<experiment>/<ru
 - !class:matrainer.model_stages.ModelStage {path: runs/package/rfdetr, to: feature_map}
 - !class:matrainer.model_stages.PoolBoxes  {features: feature_map, boxes: target, stride: 16}
 ```
+
+A Hub checkpoint is packaged as its FOLDER — `config.json`, the weights and the image processor's settings, which
+`transformers` reads from one folder — so the package runs with no Hub and no network:
+
+```
+recordstream run examples/package_huggingface.yaml --checkpoint runs/hub/rtdetr_v2_r18vd
+```
+
+Such a folder is what `save_pretrained` of a model and of its processor writes, or a Hub checkpoint downloaded
+to a folder (`hf download PekingU/rtdetr_v2_r18vd --local-dir runs/hub/rtdetr_v2_r18vd`). The graph taps RT-DETR
+v2's feature map (32 px a cell); another family names its own module as an override of the package
+(`flow.detect.op.taps`). A training with the huggingface backend saves no such folder yet.
 
 The torchvision package cuts by score in a last step of its own: the detector answers every box it finds and
 the step `cut` keeps those scoring at least 0.5. Another cut is the override `flow.cut.op.threshold`; it changes

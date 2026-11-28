@@ -25,9 +25,9 @@ def test_solidify_requires_a_model_name() -> None:
         HuggingFaceDetectionModel(num_classes=5).solidify()
 
 
-def test_solidify_requires_a_positive_num_classes() -> None:
+def test_a_negative_num_classes_is_refused_at_the_build() -> None:
     with pytest.raises(ValueError, match="num_classes"):
-        HuggingFaceDetectionModel(model_name="ustc-community/dfine-small-coco").solidify()
+        HuggingFaceDetectionModel(model_name="ustc-community/dfine-small-coco", num_classes=-1).solidify()
 
 
 def test_discovery_tags() -> None:
@@ -152,6 +152,42 @@ def _network_pictures(model: HuggingFaceDetectionModel, pictures: List[Any]) -> 
     finally:
         handle.remove()
     return seen[0]
+
+
+class TestTheHeadACheckpointIsLoadedWith:
+    """``num_classes`` unset is the checkpoint's OWN head — what a prediction from a trained folder needs. A count
+    is what a training gives, and a count the checkpoint does not have is a new head to train."""
+
+    @staticmethod
+    def _saved_head(folder: str) -> Any:
+        import transformers
+
+        return transformers.AutoModelForObjectDetection.from_pretrained(folder).class_labels_classifier.weight
+
+    def test_unset_the_head_is_the_checkpoints_own_weights(self, fixed_size: HuggingFaceDetectionModel) -> None:
+        import torch
+
+        saved = self._saved_head(fixed_size.model_name)
+        head = HuggingFaceDetectionModel(model_name=fixed_size.model_name).solidify().class_labels_classifier.weight
+        assert tuple(head.shape) == (4, 32), "three classes and DETR's no-object slot"
+        assert torch.equal(head, saved)
+
+    def test_its_own_count_keeps_the_checkpoints_head(self, fixed_size: HuggingFaceDetectionModel) -> None:
+        import torch
+
+        model = HuggingFaceDetectionModel(model_name=fixed_size.model_name, num_classes=3).solidify()
+        assert torch.equal(model.class_labels_classifier.weight, self._saved_head(fixed_size.model_name))
+
+    def test_another_count_is_a_new_head_of_that_width(self, fixed_size: HuggingFaceDetectionModel) -> None:
+        """Fine-tuning: the checkpoint's head is discarded, the rest stays."""
+        model = HuggingFaceDetectionModel(model_name=fixed_size.model_name, num_classes=5).solidify()
+        assert tuple(model.class_labels_classifier.weight.shape) == (6, 32)
+
+    def test_unset_without_pretrained_weights_is_the_checkpoints_own_width(
+        self, fixed_size: HuggingFaceDetectionModel
+    ) -> None:
+        model = HuggingFaceDetectionModel(model_name=fixed_size.model_name, pretrained=False).solidify()
+        assert tuple(model.class_labels_classifier.weight.shape) == (4, 32)
 
 
 class TestTheDetectionCall:

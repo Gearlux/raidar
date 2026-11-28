@@ -15,7 +15,8 @@ Three things are specific to the Hub and are why this class exists rather than a
   classes for most detectors), so pointing it at a 5-class dataset is a shape mismatch. The build
   passes ``num_labels`` plus ``ignore_mismatched_sizes=True``, which tells transformers to
   DISCARD the pretrained head and start a fresh one at the requested width while backbone /
-  encoder / decoder stay pretrained.
+  encoder / decoder stay pretrained. Left unset, the head is the checkpoint's OWN — what a
+  prediction from a trained checkpoint needs, and what a model package's graph writes.
 * **The model computes its own loss**, from ``labels=`` (the DETR-family Hungarian matcher), so
   the huggingface BACKEND drives it with no loss slot — see
   :mod:`raidar.huggingface_detector`.
@@ -99,9 +100,11 @@ class HuggingFaceDetectionModel:
         model_name: A Hub model id, e.g. ``"ustc-community/dfine-small-coco"`` or
             ``"PekingU/rtdetr_v2_r18vd"``. Sentinel ``""`` is invalid but permitted so the class
             is zero-arg constructible; it is rejected at build time with a clear error.
-        num_classes: Width of the class head (K foreground classes, 0-indexed labels). Sentinel
-            ``0`` likewise — a detector backend injects the resolved count via
-            ``flow(model, num_classes=N)`` at run time, so it is not written in YAML.
+        num_classes: Width of the class head (K foreground classes, 0-indexed labels). A detector
+            backend injects the resolved count via ``flow(model, num_classes=N)`` at run time, so a
+            training config does not write it; a checkpoint of another count gets a NEW head of
+            that width. Unset (``0``), the head is the checkpoint's own, weights included — leave
+            it unset to predict with a trained checkpoint.
         pretrained: Load the checkpoint's weights. ``False`` builds the same architecture from
             its config with fresh weights, which keeps a first run offline and reproducible.
         trust_remote_code: Allow a Hub repo to execute its own modelling code. Off by default
@@ -135,29 +138,31 @@ class HuggingFaceDetectionModel:
             return self._model
         if not self.model_name:
             raise ValueError("HuggingFaceDetectionModel.model_name is required (got empty).")
-        if self.num_classes < 1:
+        if self.num_classes < 0:
             raise ValueError(
-                f"HuggingFaceDetectionModel.num_classes must be >= 1 to build (got {self.num_classes}) — "
-                "set it explicitly, or let the detector backend derive it."
+                f"HuggingFaceDetectionModel.num_classes must not be negative (got {self.num_classes}) — "
+                "leave it unset for the checkpoint's own head."
             )
         from transformers import AutoConfig, AutoModelForObjectDetection
 
+        # A count is a head of that width; unset, the checkpoint's own head, as it was saved.
+        head = {"num_labels": self.num_classes} if self.num_classes else {}
         if self.pretrained:
             # `ignore_mismatched_sizes` is what makes fine-tuning possible at all: the checkpoint's
             # head is sized for ITS dataset, and without this the load raises on the mismatch
-            # instead of reinitialising the head.
+            # instead of reinitialising the head. With no count asked there is nothing to
+            # re-initialise, and a checkpoint that does not fit its own settings is an error.
             self._model = AutoModelForObjectDetection.from_pretrained(
                 self.model_name,
-                num_labels=self.num_classes,
-                ignore_mismatched_sizes=True,
+                ignore_mismatched_sizes=bool(head),
                 trust_remote_code=self.trust_remote_code,
+                **head,
             )
         else:
-            config = AutoConfig.from_pretrained(
-                self.model_name, num_labels=self.num_classes, trust_remote_code=self.trust_remote_code
-            )
+            config = AutoConfig.from_pretrained(self.model_name, trust_remote_code=self.trust_remote_code, **head)
             self._model = AutoModelForObjectDetection.from_config(config)
-        logger.info(f"Built {self.model_name} with a {self.num_classes}-class head (pretrained={self.pretrained}).")
+        width = f"a {self.num_classes}-class head" if head else "the checkpoint's own head"
+        logger.info(f"Built {self.model_name} with {width} (pretrained={self.pretrained}).")
         return self._model
 
     @property

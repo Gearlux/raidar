@@ -85,6 +85,19 @@ hooks, model wrappers, the FCOS spec, registrations and configs.
   processor's to rescale. Any other call stays the live model's (a trainer's). The module still imports no torch and
   no transformers; `score_threshold` was appended (`tests/test_huggingface_model.py::TestTheDetectionCall`,
   `::TestTheStageApi`, `::test_importing_the_module_imports_no_framework`). §18.
+- `HuggingFaceDetectionModel.num_classes` unset (`0`) is the checkpoint's OWN head, weights included, loaded
+  strictly — what a prediction needs, and the 2026-08-31 "read it off the checkpoint" ruling applied here. A count is
+  a head of that width: a count the checkpoint lacks builds a NEW, untrained head with no error (that is
+  fine-tuning, and the backend always hands a training its count), so a graph that predicts never writes one.
+  Never refuse an unset count at the build again (`tests/test_huggingface_model.py::TestTheHeadACheckpointIsLoadedWith`). §19.
+- `raidar/graphs/huggingface_detector.model.yaml` is the graph of a Hub checkpoint, written as a package by
+  `examples/package_huggingface.yaml`. Its weights slot is `model_name`, filled with the checkpoint's FOLDER
+  (`config.json`, the weights, the processor's settings — matrainer holds a weights folder whole), never the
+  weights file alone and never a Hub name: the package then runs with no Hub. `num_classes` stays unset there. The
+  graph's tap is RT-DETR v2's (`model.decoder_input_proj.2`, 32 px a cell): another family overrides
+  `flow.detect.op.taps`. It ends in the `cut` step like the torchvision graph, and pins `device: cpu` (RT-DETR and
+  D-FINE fail on Apple's GPU; a device pin is config). The huggingface backend saves no such folder after a fit
+  yet (`tests/test_huggingface_staged_package.py`). §19.
 - `raidar/graphs/rfdetr_detector.model.yaml` is the graph of one of RF-DETR's own checkpoints (`RFDETRPredictor`),
   written as a package by `examples/package_rfdetr.yaml`. Its feature map is the backbone's projection, one cell per
   patch, so the example states the `stride` (16 px for a detection model, 12 px for a `seg-*` one); its feature map

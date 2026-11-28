@@ -1,0 +1,45 @@
+# Write a Hub object-detection checkpoint as a model package WITH its stages:
+#
+#   recordstream run examples/package_huggingface.yaml --checkpoint runs/hub/rtdetr_v2_r18vd
+#
+# Run it from the raidar folder: `graph` is a path, read from where the run starts.
+#
+# `checkpoint` is a FOLDER holding the checkpoint as transformers keeps one: config.json, the weights and the image
+# processor's settings (preprocessor_config.json). The package holds that folder whole, so it needs no Hub and no
+# network to run. Such a folder is what `save_pretrained` of a model and of its processor writes, or a Hub
+# checkpoint downloaded to a folder (`hf download PekingU/rtdetr_v2_r18vd --local-dir runs/hub/rtdetr_v2_r18vd`).
+#
+# The package runs anywhere as one step (matrainer.model_package.ModelPackage), and an analysis reads it at a
+# named point (matrainer.model_stages.ModelStage):
+#
+#   - !class:matrainer.model_stages.ModelStage {path: runs/package/huggingface, to: feature_map}
+#   - !class:matrainer.model_stages.PoolBoxes  {features: feature_map, boxes: target, stride: 32}
+#
+# gives every labelled box of `target` a feature vector (`box_latent`), also a box the detector missed.
+#
+# `model_output` is the wrapper's own answer, each detection's score differentiable with respect to the picture
+# (matrainer.model_stages.AnalysisModel.forward), so a detection can be explained by a map over the picture.
+#
+# The graph's last step is the score cut (0.5). Another cut is an override of the package, and changes the
+# prediction only — the feature map and the detector's own answer are the same data at any cut:
+#
+#   - !class:matrainer.model_package.ModelPackage
+#     path: runs/package/huggingface
+#     overrides: {flow.cut.op.threshold: 0.3}
+checkpoint: ""
+
+runnable: !class:matrainer.model_package.PackageModel
+  graph: raidar/graphs/huggingface_detector.model.yaml
+  weights:
+    flow.detect.op.model.model_name: !ref:checkpoint
+  output_dir: ./runs/package/huggingface
+  description: A Hub object-detection checkpoint with the stages an analysis reads.
+  # The graph's predict step (`detect`) says where model_input, model_output and output are, and that a
+  # detector's rows are its detections. Written here is what the graph cannot say: each stage's frame, what the
+  # network is handed, and the feature map inside it. Its `stride` is the tapped module's: 32 px for the graph's
+  # own tap, RT-DETR v2's last projected map.
+  stages:
+    model_input:  {type: Image, frame: record}
+    feature_map:  {step: detect, entry: feature_map, type: FeatureMap, frame: model, stride: 32}
+    model_output: {frame: record}
+    output:       {frame: record}

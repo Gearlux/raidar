@@ -965,8 +965,8 @@ written by `examples/package_rfdetr.yaml`, with the stages `model_input`, `featu
 `output`. Its feature map is the backbone's projection, one cell per patch (16 px for a detection model, 12 px for
 a `seg-*` one), so the example states the stride. Its feature map and a detection's score differentiate with
 respect to the picture, for any checkpoint the predictor loads. A checkpoint the lightning backend wrote keeps
-gradients through `RFDETRModel`, behind a resize to its resolution. A Hub checkpoint has no package yet: a
-package's weights are files, a Hub checkpoint is a name or a folder.
+gradients through `RFDETRModel`, behind a resize to its resolution. A Hub checkpoint is packaged as its folder
+(§19).
 
 The gradient answer skips `predict`'s input checks (a picture outside 0..1 is refused by `predict`, not by its
 steps as torch), and groups a call's pictures by their own size, one network call a size, where `predict`
@@ -999,3 +999,61 @@ Pins: `tests/test_rfdetr.py::TestTheStageApi`, `tests/test_rfdetr_predictor.py`
 (`TestWhereTheNetworkSawThePicture`, `TestTheStageApi`, `TestAGradientWhenOneIsAsked`), `tests/test_huggingface_model.py`
 (`TestTheDetectionCall`, `TestWhereTheNetworkSawThePicture`, `TestTheStageApi`),
 `tests/test_rfdetr_staged_package.py`.
+
+## 19. A Hub checkpoint is packaged as its folder, and predicts with its own head (2026-11-28)
+
+**Context.** A `transformers` checkpoint is three files read from ONE folder: `config.json`, the weights, and the
+image processor's settings (`preprocessor_config.json`). A model package held weights as files only. Measured:
+
+| what was tried | result |
+|---|---|
+| the package writer handed the folder | refused: the weights "do not exist" |
+| handed `model.safetensors` alone | a package that cannot run: `Repo id must be in the form …` (the slot wants the folder) |
+| a package whose entry was edited by hand to the folder | runs, gradients included |
+| the wrapper with `num_classes` unset | refused: `num_classes must be >= 1 to build` |
+| `num_classes: 5` on a folder trained for 3 classes | a new head with random weights, no error |
+
+**Decision.** The package holds the FOLDER: matrainer's writer takes a folder as a weights entry (its record 13,
+amendment of the same day), copies it whole and digests it, and the slot of the Hub graph is `model_name`. Nothing
+of the checkpoint is then read from the Hub: the package runs offline, and the processor's settings are part of what
+its digest covers — a changed resize is another space. Rejected: the weights file as the slot with the Hub name
+left in the graph — the settings and the processor's settings would be fetched from the Hub at every first use and
+would not be in the digest; and a `checkpoint_path` knob on the wrapper beside `model_name` — two settings for one
+folder.
+
+`num_classes` unset is the checkpoint's own head, loaded strictly. A graph that predicts must be able to say "the
+head this checkpoint was trained with" without restating its width, and restating it wrongly costs a silently
+untrained head. It is the 2026-08-31 ruling of the other two wrappers (§6), with one difference kept on purpose: an
+explicit count that the checkpoint lacks still builds a new head, because that is how a fine-tuning starts. A
+training is untouched: the backend resolves its count before the build and refuses when it cannot.
+
+The graph (`raidar/graphs/huggingface_detector.model.yaml`) follows the torchvision one: the wrapper answers every
+box and a `cut` step after it makes the prediction, so the feature map's space does not depend on the cut. Its tap
+is RT-DETR v2's last projected map; the module is the checkpoint's own, so another family overrides it. It pins
+`device: cpu`, as the training example does for the same reason.
+
+**Consequences.** A package of the cached RT-DETR v2 (r18) holds 81 MB in three files and, offline, gave on a
+240 x 400 picture: the frame `(1.6, 2.667, 0, 0)` (640 x 640 at the network), a `[256, 20, 20]` feature map, 300
+rows of its own answer, and a gradient of the first score over the whole picture. The folder is taken as named: a
+`checkpoint-N` folder of a training brings the optimizer's state, twice the model.
+
+What is still missing is the folder itself after a training with the huggingface backend. Measured: a fit writes
+nothing (its argument floor sets `save_strategy: "no"`); pinned to `epoch` it writes `checkpoint-N` without the
+processor's settings, which fails as a detector (`Can't load image processor`), and with the Trainer given the
+processor the same folder predicts. That is the trainer machinery's, shared by four tasks, and is tracked there.
+Until then a package is written from a folder `save_pretrained` wrote, or from a Hub checkpoint downloaded to one.
+
+**Example.**
+
+```
+recordstream run examples/package_huggingface.yaml --checkpoint runs/hub/rtdetr_v2_r18vd
+```
+
+```yaml
+- !class:matrainer.model_stages.ModelStage {path: runs/package/huggingface, to: feature_map}
+- !class:matrainer.model_stages.PoolBoxes  {features: feature_map, boxes: target, stride: 32}
+```
+
+**What you may change.** The graph's tap and its stride, the cut's default. What must hold: the slot is the folder;
+no count in a graph that predicts; an unset count never refused, and never a re-initialised head without a count.
+Pins: `tests/test_huggingface_staged_package.py`, `tests/test_huggingface_model.py::TestTheHeadACheckpointIsLoadedWith`.

@@ -19,11 +19,20 @@ All notable changes to this project are documented here. The format follows
   network, can be differentiated with respect to the picture. A picture that requires a gradient used to raise
   inside RF-DETR (`A view was created in no_grad mode and is being modified inplace`), and the scores came back
   without a graph. Without gradients the answer is unchanged, bit for bit.
+- `HuggingFaceDetectionModel` with `num_classes` unset builds the checkpoint's OWN head, weights included, where
+  it used to refuse to build (`num_classes must be >= 1`): what a prediction from a trained checkpoint needs. A
+  count still builds a head of that width, and a training still gets its count from the backend.
 - `HuggingFaceDetectionModel` called with one list of pictures answers each picture's detections (see Added); it
   used to hand the list to the transformers model, which refused it. A call with the model's inputs by name is
   unchanged.
 
 ### Added
+- **A Hub checkpoint as a model package with stages** — `raidar/graphs/huggingface_detector.model.yaml` runs
+  `HuggingFaceDetectionModel` on one record and writes, beside its boxes, a feature map of the network and the
+  frame the checkpoint's processor put the picture in; `examples/package_huggingface.yaml` writes it as a package
+  with the stages `model_input`, `feature_map`, `model_output` and `output`. The package holds the checkpoint's
+  FOLDER (its settings, its weights, its processor's settings), so it runs with no Hub and no network, and its
+  feature map and a detection's score differentiate with respect to the picture.
 - **A Hub checkpoint as a detector** — `HuggingFaceDetectionModel([pictures])` (`detect`) answers
   `[{boxes, scores, labels}]` in each picture's own pixels: the checkpoint's image processor shapes the batch, the
   model runs, the processor decodes. `score_threshold` (default 0.5) is its cut. With `eval()`, `to()` and

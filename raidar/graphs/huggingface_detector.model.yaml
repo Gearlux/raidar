@@ -1,0 +1,49 @@
+# A Hub object-detection checkpoint on ONE record: `image` (a uint8 HWC picture) in, `predictions` (Boxes on that
+# picture) out. Written as a model package by examples/package_huggingface.yaml, which also names its stages.
+#
+# The model is a FOLDER, as transformers keeps a checkpoint: its settings (config.json), its weights and its image
+# processor's settings. The package fills `model_name` with that folder, held inside the package whole.
+# `num_classes` is left unset on purpose: the head is then the checkpoint's own. A count the checkpoint does not
+# have would build a new, untrained head.
+#
+# The checkpoint's processor resizes the picture (and, for some checkpoints, pads it) inside the wrapper.
+# `model_frame: model` has the wrapper say where — the mapping from the stored picture to the one the network saw
+# is written into the record's `frames` — and `taps` writes a feature map of the network, which is in that frame.
+# Together they are what matrainer.model_stages.PoolBoxes needs to give a labelled box a feature vector.
+#
+# The module to tap is the checkpoint's own. The one below is RT-DETR v2's last projected map, one cell per 32 px;
+# D-FINE's is `model.decoder_input_proj.1` and DETR's `model.input_projection`. Another checkpoint names its own
+# as an override of the package (`flow.detect.op.taps`), and the package's `stride` beside it.
+#
+# `raw` writes the wrapper's own answer (boxes, scores, labels) beside the prediction. It is the entry of the
+# `model_output` stage, whose scores keep their gradient graph: what an attribution of one detection's score reads.
+#
+# The score cut is a step of its own, `cut`, AFTER the detector: the detector answers every box it finds
+# (`score_threshold: 0.0`) and `cut` keeps the ones that score enough. So another cut changes the prediction and
+# nothing the detector's step wrote: the feature map and the detector's own answer stay comparable across cuts.
+#
+# `device: cpu`: RT-DETR and D-FINE build float64 tensors, which Apple's GPU refuses. On a CUDA machine delete the
+# line, or override `flow.detect.op.device`.
+flow:
+  copy:
+    op: !class:recordstream.ops.structure.CopyField {src: image, dst: model_input}
+  scale:                                     # uint8 0..255 -> float32 0..1
+    op: !class:recordstream.ops.numpy.Scale {field: model_input}
+  tensor:                                    # HWC -> CHW: what the detector is handed
+    op: !class:recordstream.ops.torch.ToTensor {field: model_input}
+  detect:
+    op: !class:recordstream.ops.predict.ModelPredict
+      model: !class:raidar.huggingface_model.HuggingFaceDetectionModel
+        model_name: ""                       # the package fills this slot with its model folder
+        score_threshold: 0.0                 # every box the detector gives; the cut is the next step's
+      kind: detection
+      key: model_input
+      output: predictions
+      device: cpu
+      taps: {feature_map: model.decoder_input_proj.2}     # RT-DETR v2: one cell per 32 px
+      model_frame: model
+      raw: raw
+  cut:                                       # the prediction: the boxes that score at least the threshold
+    op: !class:recordstream.ops.predict.CutScores {field: predictions, threshold: 0.5}
+    from: detect
+outputs: cut

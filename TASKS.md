@@ -16,5 +16,3 @@ workspace root `TASKS.md`. Completed items are not archived here — git history
   mean, the mask the voters) and dropping instances under a cell count; output in `DetectionModelPredict`'s contract
   (`boxes`, `scores`, `labels`, `masks`). Torch first, the other engines when asked. The design and its measurement are
   a signal project's two-stage detection design; scope as code first (root rule). @2026-10-18
-
-- [ ] **A Hub checkpoint as a model package** @small @feature — `HuggingFaceDetectionModel` runs under a prediction step and keeps gradients (`docs/architecture.md` §18), but no package is written from it: a package's weights are files copied with their digest, and a Hub checkpoint is a name or a folder (`config.json`, the weights, the processor's settings). Needs the package writer to take a folder as one weights entry first; then a graph and an example beside the other two. @2026-11-28
