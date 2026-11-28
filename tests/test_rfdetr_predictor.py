@@ -14,7 +14,11 @@ import torch
 
 pytest.importorskip("rfdetr")
 
-from raidar.rfdetr import RFDETRPredictor, _any_class_logits  # noqa: E402 - after the importorskip
+from recordstream.frames import frames_of, map_boxes  # noqa: E402 - after the importorskip
+from recordstream.items import Boxes  # noqa: E402
+from recordstream.ops.predict import ModelPredict  # noqa: E402
+
+from raidar.rfdetr import RFDETRPredictor, _any_class_logits  # noqa: E402
 
 CLASS_NAMES = ["tone", "chirp", "burst"]
 
@@ -450,3 +454,111 @@ class TestKeepPictureSize:
         model = RFDETRPredictor(checkpoint_path=seg_checkpoint, keep_picture_size=True).eval().to("cpu")
         with pytest.raises(ValueError, match="divisible"):
             model([torch.rand(3, 250, 48)])
+
+
+#: The backbone's projected feature map inside RF-DETR's network: one cell per patch (12 px for seg-nano).
+_FEATURE_MAP = "backbone.0.projector.stages.0"
+
+#: A white rectangle on a black 100 x 140 picture, as ``[x0, y0, x1, y1]``.
+_RECTANGLE = [70.0, 0.0, 140.0, 50.0]
+
+
+def _rectangle_picture() -> torch.Tensor:
+    picture = torch.zeros(3, 100, 140)
+    picture[:, 0:50, 70:140] = 1.0
+    return picture
+
+
+def _bright_box(picture: torch.Tensor) -> List[float]:
+    """The ``[x0, y0, x1, y1]`` the bright pixels cover in a ``[3, H, W]`` picture as a network was handed it."""
+    channel = picture[0]
+    bright = channel > channel.max() / 2
+    rows = bright.any(dim=1).nonzero().flatten()
+    cols = bright.any(dim=0).nonzero().flatten()
+    return [float(cols[0]), float(rows[0]), float(cols[-1]) + 1.0, float(rows[-1]) + 1.0]
+
+
+class TestWhereTheNetworkSawThePicture:
+    """``last_frames()``: per picture of the last call, the step ``(sx, sy, ox, oy)`` from the picture as handed in to
+    the one RF-DETR's network was given — noted from the batch that network received, never worked out from the
+    resize rule."""
+
+    def test_a_square_trained_model_stretches_each_picture_to_its_square(self, predictor: RFDETRPredictor) -> None:
+        with torch.no_grad():
+            predictor([torch.rand(3, 100, 140), torch.rand(3, 64, 80)])
+        expected = [(96 / 140, 96 / 100, 0.0, 0.0), (96 / 80, 96 / 64, 0.0, 0.0)]
+        assert np.allclose(predictor.last_frames(), expected)
+
+    def test_a_model_trained_keeping_the_aspect_answers_each_picture_its_own_step_in_order(
+        self, aspect_checkpoint: str
+    ) -> None:
+        """Pictures of two aspects go to the network in two calls; each answer stays at its picture's place."""
+        model = RFDETRPredictor(checkpoint_path=aspect_checkpoint, score_threshold=0.0).eval().to("cpu")
+        with torch.no_grad():
+            model([torch.rand(3, 200, 100), torch.rand(3, 100, 100), torch.rand(3, 200, 100)])
+        tall, square = (96 / 100, 192 / 200, 0.0, 0.0), (96 / 100, 96 / 100, 0.0, 0.0)
+        assert np.allclose(model.last_frames(), [tall, square, tall])
+
+    def test_a_kept_picture_is_seen_as_it_is(self, seg_checkpoint: str) -> None:
+        model = RFDETRPredictor(checkpoint_path=seg_checkpoint, score_threshold=0.0, keep_picture_size=True)
+        with torch.no_grad():
+            model.eval().to("cpu")([torch.rand(3, 240, 48)])
+        assert model.last_frames() == [(1.0, 1.0, 0.0, 0.0)]
+
+    def test_a_rectangle_lands_in_the_networks_picture_where_the_step_says(self, predictor: RFDETRPredictor) -> None:
+        """Against RF-DETR's own resize: the rectangle, moved by the step the predictor answers, covers the bright
+        pixels of the batch the network was handed (read by a hook of this test's own)."""
+        seen: List[torch.Tensor] = []
+        handle = predictor.solidify().model.model.register_forward_pre_hook(
+            lambda _module, args: seen.append(getattr(args[0], "tensors", args[0])[0])
+        )
+        try:
+            with torch.no_grad():
+                predictor([_rectangle_picture()])
+        finally:
+            handle.remove()
+        (step,) = predictor.last_frames()
+        expected = map_boxes([_RECTANGLE], step)[0]
+        assert np.allclose(expected, [48.0, 0.0, 96.0, 48.0])
+        assert np.allclose(_bright_box(seen[0]), expected, atol=1.0)
+
+    def test_nothing_is_answered_before_a_prediction(self, seg_checkpoint: str) -> None:
+        assert RFDETRPredictor(checkpoint_path=seg_checkpoint).last_frames() == []
+
+
+class TestTheStageApi:
+    """Under ``ModelPredict``: the network's frame and a module inside the network reach the record. No gradient
+    does — RF-DETR's ``predict`` runs in inference mode and answers numpy arrays."""
+
+    @staticmethod
+    def _op(model: RFDETRPredictor) -> ModelPredict:
+        return ModelPredict(
+            model=model,
+            kind="detection",
+            output="predictions",
+            device="cpu",
+            taps={"feature_map": _FEATURE_MAP},
+            model_frame="model",
+            raw="raw",
+        )
+
+    def test_a_record_gets_its_frame_a_feature_map_and_the_predictors_own_answer(
+        self, predictor: RFDETRPredictor
+    ) -> None:
+        out = self._op(predictor)({"image": torch.rand(3, 100, 140)})
+        assert frames_of(out).into("model") == pytest.approx((96 / 140, 96 / 100, 0.0, 0.0))
+        assert out["feature_map"].shape == (256, 8, 8), "one cell per 12 px patch of the 96 px picture"
+        assert isinstance(out["predictions"], Boxes) and out["predictions"].canvas == (100, 140)
+        assert sorted(out["raw"]) == ["boxes", "labels", "masks", "scores"]
+
+    def test_a_module_the_network_does_not_have_is_named(self, predictor: RFDETRPredictor) -> None:
+        op = ModelPredict(model=predictor, kind="detection", device="cpu", taps={"feature_map": "no.such.module"})
+        with pytest.raises(ValueError, match="no.such.module"):
+            op({"image": torch.rand(3, 96, 96)})
+
+    def test_rf_detrs_own_predict_keeps_no_gradient(self, predictor: RFDETRPredictor) -> None:
+        """Asked for gradients, neither the answer nor a tapped module carries a graph."""
+        picture = torch.rand(3, 100, 140, requires_grad=True)
+        (answer,), tapped = self._op(predictor).forward([picture], gradients=True)
+        assert not answer["scores"].requires_grad
+        assert not tapped["feature_map"].requires_grad

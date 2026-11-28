@@ -10,16 +10,37 @@ All notable changes to this project are documented here. The format follows
 - `TorchVisionDetectionModel` in eval mode no longer turns gradients off itself: the caller's mode decides. Every
   loop and `ModelPredict` turn them off; `AnalysisModel.forward` asks for them, so a feature map can be
   differentiated with respect to the picture.
+- `RFDETRModel` in eval mode keeps the caller's gradient mode too: a detection's score, or a module inside the
+  network, can be differentiated with respect to the picture. A picture that requires a gradient used to raise
+  inside RF-DETR (`A view was created in no_grad mode and is being modified inplace`), and the scores came back
+  without a graph. Without gradients the answer is unchanged, bit for bit.
+- `HuggingFaceDetectionModel` called with one list of pictures answers each picture's detections (see Added); it
+  used to hand the list to the transformers model, which refused it. A call with the model's inputs by name is
+  unchanged.
 
 ### Added
-- **A detection's score can be explained** — the detector graph writes the detector's own answer under `raw`, and
-  `examples/package_torchvision.yaml` declares it as the `model_output` stage. Its scores keep their gradient graph
+- **A Hub checkpoint as a detector** — `HuggingFaceDetectionModel([pictures])` (`detect`) answers
+  `[{boxes, scores, labels}]` in each picture's own pixels: the checkpoint's image processor shapes the batch, the
+  model runs, the processor decodes. `score_threshold` (default 0.5) is its cut. With `eval()`, `to()` and
+  `get_submodule()` it is a model a prediction step (`recordstream.ops.predict.ModelPredict`) runs, and a score or a
+  module inside it can be differentiated with respect to the picture.
+- **RF-DETR's own checkpoint as a model package with stages** — `raidar/graphs/rfdetr_detector.model.yaml` runs
+  `RFDETRPredictor` on one record and writes, beside its boxes, the backbone's projected feature map and the frame
+  the network saw the picture in; `examples/package_rfdetr.yaml` writes it as a package with the stages
+  `model_input`, `feature_map`, `model_output` and `output`. Values only: RF-DETR's `predict` keeps no gradient.
+- `last_frames()` on `RFDETRModel`, `RFDETRPredictor` and `HuggingFaceDetectionModel` — per picture of the last
+  call, the step from the picture as handed in to the one the network saw, read from what the library did.
+- `RFDETRPredictor.get_submodule(path)` — a module of RF-DETR's network, so a prediction step can write its output
+  beside the prediction (`ModelPredict(taps=)`).
+- **A detection's score can be explained** — the detector graph writes the detector's own answer under `raw`, the
+  `model_output` stage of the package `examples/package_torchvision.yaml` writes. Its scores keep their gradient graph
   (`matrainer.model_stages.AnalysisModel.forward`), so one detection's score can be differentiated with respect to
   the picture.
 - **A torchvision detector as a model package with stages** — `raidar/graphs/torchvision_detector.model.yaml` runs
   the detector on one record and writes, beside its boxes, the backbone's last feature map and the frame the network
-  saw the picture in; `examples/package_torchvision.yaml` writes it as a package declaring `model_input`,
-  `feature_map` and `output`. `matrainer.model_stages.PoolBoxes` then gives each labelled box a feature vector.
+  saw the picture in; `examples/package_torchvision.yaml` writes it as a package with the stages `model_input`,
+  `feature_map`, `model_output` and `output`, naming only what the graph does not say (the frames, the input's
+  type, the feature map). `matrainer.model_stages.PoolBoxes` then gives each labelled box a feature vector.
 - `TorchVisionDetectionModel.last_frames()` — per picture of the last forward, the step from the picture as handed
   in to the one the detector's own resize gave its network.
 

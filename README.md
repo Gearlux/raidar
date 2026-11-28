@@ -693,7 +693,7 @@ the `num_select` rows, and the `any_class` score mode applied as the predictor a
 the predictor compiles through it; nothing in `raidar.rfdetr` changes. A segmenting model's head runs its depthwise
 convolution through a custom autograd function (a cuDNN workaround for GPU training) that TorchScript cannot
 serialize; the lowering runs the same convolution directly (`raidar.lowering.traceable`), identical under `no_grad`,
-and hands the network its batch as a `NestedTensor` built in one step (`raidar.lowering.nested`), so a traced
+and hands the network its batch as a `NestedTensor` built in one step (`raidar.rfdetr.nested`), so a traced
 artifact takes any batch size — any number of picture pieces. The lowering is held to the library's own pieces on a stand-in network (`tests/test_lowering.py`) and, with
 `RAIDAR_RFDETR_CHECKPOINT` naming a checkpoint, to the predictor itself.
 
@@ -705,7 +705,7 @@ artifact takes any batch size — any number of picture pieces. The lowering is 
 | `raidar.TorchVisionDetectionModel` | The same torchvision zoo behind ONE configured wrapper — pretrained `weights` as a plain value, an eval-time `score_threshold`, a `label_indexing` knob, and a `checkpoint_path` to load a trained model back for inference (below). |
 | `raidar.RFDETRModel` | RF-DETR family as a native torchvision-style model module. |
 | `raidar.RFDETRPredictor` | Prediction from one of RF-DETR's own checkpoint files — any variant, the model rebuilt from what the file records; boxes, and instance masks for a `seg-*` model (below). |
-| `raidar.HuggingFaceDetectionModel` | ONE light wrapper — `model_name:` reaches any Hub object-detection checkpoint (D-FINE, RT-DETRv2, DETR, Deformable-DETR, …). |
+| `raidar.HuggingFaceDetectionModel` | ONE light wrapper — `model_name:` reaches any Hub object-detection checkpoint (D-FINE, RT-DETRv2, DETR, Deformable-DETR, …). Called with a list of pictures it is a detector too (below). |
 | `raidar.fcos.*` | The shared spec's five native implementations (above). |
 
 The Ultralytics-backed YOLO26 + RT-DETR native models live in a separate package that is not
@@ -822,6 +822,59 @@ the resolution and the long side scaled with it (capped at 1 333 px), both round
 one's as 504 x 504; pictures of two sizes in one call go to the network in one call per size.
 The file is read on the first prediction, not at construction. It predicts only: training goes
 through the rfdetr backend, or `RFDETRModel` under the lightning backend.
+
+### Predicting with a Hub checkpoint — `HuggingFaceDetectionModel`
+
+Called with a list of pictures, the Hub wrapper is a detector like the others: the checkpoint's own image
+processor resizes, pads and normalizes, the model runs, and the processor decodes the boxes back onto each
+picture. A prediction step runs it as it runs any model:
+
+```yaml
+- !class:recordstream.ops.predict.ModelPredict
+  model: !class:raidar.HuggingFaceDetectionModel
+    model_name: PekingU/rtdetr_v2_r18vd   # a Hub name, or a folder holding a model and its processor
+    num_classes: 80
+    score_threshold: 0.5                  # a detection scoring at or below this is dropped
+  kind: detection
+  key: model_input                        # [3, H, W] floats in 0..1 (a uint8 picture is rescaled by the processor)
+  output: predictions
+  device: cpu                             # RT-DETR and D-FINE build float64 tensors, which Apple's GPU refuses
+```
+
+The answer per picture is `{boxes, scores, labels}`, the boxes xyxy in that picture's own pixels, whatever size
+the processor gave the network. A call with the model's inputs by name (`pixel_values=`, `labels=`: what a trainer
+makes) still reaches the model itself.
+
+### Reading a detector inside — its feature map, its frame, a gradient
+
+A prediction step can write more than boxes: `ModelPredict` takes `taps` (a module inside the model, its output
+written as a record entry), `model_frame` (where the network saw the picture, written into the record's `frames`) and
+`raw` (the wrapper's own answer), and a model package names those entries as stages (`matrainer.model_stages`). Every
+wrapper says where its library put the picture (`last_frames()`), read from what the library did:
+
+| wrapper | where its network sees the picture | a feature map to tap | gradient with respect to the picture |
+|---|---|---|---|
+| `TorchVisionDetectionModel` | resized by torchvision's own transform | `detector.backbone.body.layer4` (32 px a cell) | a score, a tapped module |
+| `RFDETRModel` | as handed in: it takes pictures at its resolution only | `detector.backbone.0.projector.stages.0` (one cell per 16 px patch) | a score, a tapped module |
+| `RFDETRPredictor` | stretched by RF-DETR's `predict` to the size its training validated on | `backbone.0.projector.stages.0` (one cell per patch: 16 px, 12 px for a `seg-*` model) | none: RF-DETR's `predict` runs in inference mode |
+| `HuggingFaceDetectionModel` | resized, and for some checkpoints padded, by the checkpoint's processor | the checkpoint's own, e.g. `model.decoder_input_proj.2` of RT-DETRv2 (32 px a cell) | a score, a tapped module |
+
+No wrapper sets the gradient mode: a prediction step turns gradients off, an analysis that asks for them
+(`matrainer.model_stages.AnalysisModel.forward`) gets them where the table says so.
+
+Two examples write a model package with the stages `model_input`, `feature_map`, `model_output` and `output`:
+`examples/package_torchvision.yaml` (a torchvision detector) and `examples/package_rfdetr.yaml` (one of RF-DETR's
+own checkpoint files). `matrainer.model_stages.PoolBoxes` then gives every labelled box a feature vector pooled
+from its own cells of the feature map — also a box the detector missed:
+
+```
+recordstream run examples/package_rfdetr.yaml --checkpoint runs/<experiment>/<run>/checkpoint_best_total.pth
+```
+
+```yaml
+- !class:matrainer.model_stages.ModelStage {path: runs/package/rfdetr, to: feature_map}
+- !class:matrainer.model_stages.PoolBoxes  {features: feature_map, boxes: target, stride: 16}
+```
 
 ## Discovery
 

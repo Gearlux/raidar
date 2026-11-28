@@ -432,3 +432,76 @@ class TestTheVariantTable:
 
         # get_type_hints, not the signature: that module's annotations are strings (``from __future__``)
         assert get_args(get_type_hints(RFDETRDetector.__init__)["variant"]) == get_args(VariantName)
+
+
+# --- The stage API: where the network saw the picture, and what can be differentiated ------------------------
+
+#: The backbone's projected feature map: one cell per 16 px patch, so 8 x 8 at the 128 px these tests use.
+_FEATURE_MAP = "detector.backbone.0.projector.stages.0"
+
+
+class TestTheStageApi:
+    """What ``ModelPredict(model_frame=, taps=, raw=)`` and an analysis's forward with gradients need of the wrapper."""
+
+    def test_the_network_sees_each_picture_as_it_was_handed_in(self, small_rfdetr: RFDETRModel) -> None:
+        """The wrapper takes pictures at its resolution only, so its step is the identity — held to the batch the
+        library's network was handed."""
+        small_rfdetr.eval()
+        seen: List[tuple] = []
+        handle = small_rfdetr.backbone.register_forward_pre_hook(
+            lambda _module, args: seen.append(tuple(getattr(args[0], "tensors", args[0]).shape))
+        )
+        try:
+            with torch.no_grad():
+                small_rfdetr(_make_images(2))
+        finally:
+            handle.remove()
+        assert seen == [(2, 3, RESOLUTION, RESOLUTION)]
+        assert small_rfdetr.last_frames() == [(1.0, 1.0, 0.0, 0.0), (1.0, 1.0, 0.0, 0.0)]
+
+    def test_the_answer_without_gradients_is_the_librarys_own(self, small_rfdetr: RFDETRModel) -> None:
+        """Handing the network its batch another way, and calling the post-processing without its gradient switch,
+        move no number: the answer is the library's network and ``PostProcess`` called as they come."""
+        small_rfdetr.eval()
+        images = _make_images(2)
+        with torch.no_grad():
+            ours = cast(List[Dict[str, Tensor]], small_rfdetr(images))
+            outputs = small_rfdetr.backbone(small_rfdetr._preprocess(images))
+            sizes = torch.tensor([[RESOLUTION, RESOLUTION]] * 2)
+            theirs = _decode_rfdetr_predictions(cast(Any, small_rfdetr.postprocess)(outputs, sizes), 2, 0.0)
+        assert len(ours) == len(theirs) == 2
+        for mine, expected in zip(ours, theirs):
+            for key in ("boxes", "scores", "labels"):
+                assert torch.equal(mine[key], cast(Dict[str, Tensor], expected)[key])
+
+    def test_a_detections_score_can_be_differentiated_with_respect_to_the_picture(
+        self, small_rfdetr: RFDETRModel
+    ) -> None:
+        from recordstream.ops.predict import ModelPredict
+
+        op = ModelPredict(model=small_rfdetr, kind="detection", device="cpu")
+        picture = torch.rand(3, RESOLUTION, RESOLUTION, requires_grad=True)
+        (answer,), _ = op.forward([picture], gradients=True)
+        assert len(answer["scores"]) > 0
+        answer["scores"][0].backward()
+        assert picture.grad is not None and picture.grad.shape == picture.shape
+        assert float(picture.grad.abs().sum()) > 0
+
+    def test_a_feature_map_can_be_differentiated_with_respect_to_the_picture(self, small_rfdetr: RFDETRModel) -> None:
+        from recordstream.ops.predict import ModelPredict
+
+        op = ModelPredict(model=small_rfdetr, kind="detection", device="cpu", taps={"feature_map": _FEATURE_MAP})
+        picture = torch.rand(3, RESOLUTION, RESOLUTION, requires_grad=True)
+        _, tapped = op.forward([picture], gradients=True)
+        features = tapped["feature_map"]
+        assert tuple(features.shape) == (1, 256, 8, 8)
+        features.abs().sum().backward()
+        assert picture.grad is not None and float(picture.grad.abs().sum()) > 0
+
+    def test_a_forward_that_asks_for_no_gradients_keeps_none(self, small_rfdetr: RFDETRModel) -> None:
+        """The wrapper never sets the gradient mode: the caller does."""
+        from recordstream.ops.predict import ModelPredict
+
+        op = ModelPredict(model=small_rfdetr, kind="detection", device="cpu")
+        (answer,), _ = op.forward([torch.rand(3, RESOLUTION, RESOLUTION, requires_grad=True)])
+        assert answer["scores"].grad_fn is None

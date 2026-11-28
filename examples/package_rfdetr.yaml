@@ -1,0 +1,33 @@
+# Write one of RF-DETR's own checkpoints as a model package WITH its stages:
+#
+#   recordstream run examples/package_rfdetr.yaml --checkpoint runs/<experiment>/<run>/checkpoint_best_total.pth
+#
+# Run it from the raidar folder: `graph` is a path, read from where the run starts.
+#
+# The package runs anywhere as one step (matrainer.model_package.ModelPackage), and an analysis reads it at a
+# named point (matrainer.model_stages.ModelStage):
+#
+#   - !class:matrainer.model_stages.ModelStage {path: runs/package/rfdetr, to: feature_map}
+#   - !class:matrainer.model_stages.PoolBoxes  {features: feature_map, boxes: target, stride: 16}
+#
+# gives every labelled box of `target` a feature vector (`box_latent`), also a box the detector missed.
+#
+# No stage of this package can be differentiated with respect to the picture: RF-DETR's own predict keeps no
+# gradient, and matrainer.model_stages.AnalysisModel.forward says so when asked.
+checkpoint: ""
+
+runnable: !class:matrainer.model_package.PackageModel
+  graph: raidar/graphs/rfdetr_detector.model.yaml
+  weights:
+    flow.detect.op.model.checkpoint_path: !ref:checkpoint
+  output_dir: ./runs/package/rfdetr
+  description: An RF-DETR checkpoint with the stages an analysis reads.
+  # The graph's predict step (`detect`) says where model_input, model_output and output are, and that a
+  # detector's rows are its detections. Written here is what the graph cannot say: each stage's frame, what the
+  # network is handed, and the feature map inside it. Its `stride` is the model's patch: 16 px for a detection
+  # model, 12 px for a seg-* one.
+  stages:
+    model_input:  {type: Image, frame: record}
+    feature_map:  {step: detect, entry: feature_map, type: FeatureMap, frame: model, stride: 16}
+    model_output: {frame: record}
+    output:       {frame: record}

@@ -896,3 +896,77 @@ val_set: !class:recordstream.core.stream.Stream
 **What you may change.** How pictures are counted (a size read without decoding), how many pictures are kept for
 their pieces. What must hold: every pixel in exactly one piece, each piece the crop's own cut, indexable with a length.
 Pin: `tests/test_crop.py` (the `PieceSource` block).
+
+## 18. A wrapper says where its network saw the picture, and keeps a gradient where its library lets one through (2026-11-28)
+
+**Context.** An analysis reads a detector at a stage: the picture it is handed, a feature map inside it, its own
+answer (`recordstream.ops.predict.ModelPredict` with `taps`, `model_frame` and `raw`; `matrainer.model_stages`).
+`TorchVisionDetectionModel` served it; the other wrappers did not. Measured on rfdetr 1.9.3 and transformers
+5.15.1, with random weights:
+
+| wrapper | before | why |
+|---|---|---|
+| `RFDETRModel`, a picture that requires a gradient | `RuntimeError: A view was created in no_grad mode and is being modified inplace` | the network converts a plain batch with `nested_tensor_from_tensor_list`, which copies each picture in place (`rfdetr/utilities/tensors.py`, reached from `LWDETR.forward`) |
+| `RFDETRModel`, a detection's score | no gradient graph | `PostProcess.forward` is decorated `@torch.no_grad()` (`rfdetr/models/postprocess.py`) |
+| `RFDETRPredictor`, a module inside the network | refused: it has no `get_submodule` | it is not an `nn.Module` (§10) |
+| `HuggingFaceDetectionModel`, a list of pictures | `AttributeError: 'list' object has no attribute 'shape'` | its call handed the list to the transformers model |
+
+**Decision.** Each wrapper answers `last_frames()` — per picture of its last call, the step `(sx, sy, ox, oy)` from
+the picture as handed in to the one its network saw — from what its library did, never from the library's resize
+rule restated:
+
+- `RFDETRModel` resizes nothing (it refuses a picture not at its resolution): the step is read off the batch it hands
+  the network, and is the identity.
+- `RFDETRPredictor` reads the size of the batch RF-DETR's `predict` hands the network, with a forward pre-hook on
+  that network, beside the size of each picture it was given. Pictures that go to the network in several calls (two
+  aspects, two kept sizes) each get the step of their own call.
+- `HuggingFaceDetectionModel` reads what the checkpoint's image processor returned: the size of `pixel_values`, or —
+  a processor that keeps the aspect pads the batch — the valid rows and columns of its `pixel_mask`, whose first
+  row and column are the offset.
+
+Gradients, per wrapper:
+
+- **`RFDETRModel` keeps one.** Its eval forward hands the network the library's `NestedTensor` built directly
+  (`raidar.rfdetr.nested`, the helper the lowering already used for its trace) and calls the library's
+  `PostProcess.forward` without its `no_grad` decorator, through the `__wrapped__` the decorator keeps. Both are the
+  library's own code run as it is: logits, boxes and scores are bit-equal to the plain calls. Like
+  `TorchVisionDetectionModel`, the wrapper never sets the gradient mode; the caller does. Rejected: calling
+  `_select_topk` and `_gather_and_scale_boxes` and rebuilding the per-picture answers — that restates the body of
+  `forward`, where `__wrapped__` runs it.
+- **`RFDETRPredictor` keeps none, and cannot.** Three things each cut the graph: `RFDETR.predict` is decorated
+  `@torch.inference_mode()`; without that decorator it still raises, since it hands the network a plain batch (the
+  in-place copy above — measured); and its answer leaves as numpy arrays in a `supervision.Detections`, after the
+  `no_grad` post-processing. A gradient path would be a copy of `predict`'s resize and tail in raidar, which §10
+  and §11 rule out. `get_submodule` gives a module of the library's network, so a feature map is written as values.
+- **`HuggingFaceDetectionModel` keeps one.** Called with one list of pictures it is a detector (`detect`): the
+  processor shapes the batch, the model runs, the processor's `post_process_object_detection` decodes each
+  picture's boxes onto it. The processor keeps the graph of a float tensor and the decode has no `no_grad`, so a
+  score or a tapped module differentiates with respect to the picture; a score of one picture moves no other
+  picture. Any other call (the model's inputs by name, what a trainer makes) still reaches the model. Rejected: a
+  second predictor class beside the wrapper — the checkpoint, its processor and its head are already here.
+
+**Consequences.** A model package for one of RF-DETR's own checkpoints: `raidar/graphs/rfdetr_detector.model.yaml`,
+written by `examples/package_rfdetr.yaml`, with the stages `model_input`, `feature_map`, `model_output` and
+`output`. Its feature map is the backbone's projection, one cell per patch (16 px for a detection model, 12 px for
+a `seg-*` one), so the example states the stride. Asked for a gradient, the stage API refuses it in its own words.
+A checkpoint the lightning backend wrote, or one of RF-DETR's own of a detection variant with its default query
+groups, keeps gradients through `RFDETRModel`, behind a resize to its resolution. A Hub checkpoint has no package
+yet: a package's weights are files, a Hub checkpoint is a name or a folder.
+
+A tapped module's output is one batch per network call: pictures that reach RF-DETR's network in several calls
+(§13, §14) are read at a stage one record at a time.
+
+**Example.** Measured on a random nano at 96 px and a 240 x 400 picture, through the package:
+
+```
+frames into "model"      (0.24, 0.4, 0.0, 0.0)          the picture stretched to 96 x 96
+feature_map              [256, 6, 6]                    one cell per 16 px
+a box [200, 0, 400, 120] [48, 0, 96, 48] in that frame  pooled from cells x 3..5, y 0..2
+```
+
+**What you may change.** Which module a graph taps, and its stride beside it. What must hold: a step read from the
+library's own values; no gradient mode set by a wrapper; no copy of a library's pre- or post-processing to make a
+gradient pass. Pins: `tests/test_rfdetr.py::TestTheStageApi`, `tests/test_rfdetr_predictor.py`
+(`TestWhereTheNetworkSawThePicture`, `TestTheStageApi`), `tests/test_huggingface_model.py`
+(`TestTheDetectionCall`, `TestWhereTheNetworkSawThePicture`, `TestTheStageApi`),
+`tests/test_rfdetr_staged_package.py`.

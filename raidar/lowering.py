@@ -20,9 +20,10 @@ training workaround) that TorchScript cannot serialize — ``Could not export Py
 '_DepthwiseConvWithoutCuDNN'`` at ``torch.jit.save`` (measured 2026-10-13 on a real segmenting package). The lowering
 binds the same convolution as a plain ``F.conv2d`` on each such block, in place: the kernel is the one the Function
 calls, so the predictor's own answers do not move (parity holds the two together). The batch reaches the network as
-a ``NestedTensor`` built directly (:func:`nested`): the library's own ``nested_tensor_from_tensor_list`` copies the
-pictures one by one, and a trace of that loop bakes the batch size in (``Expected 5 elements in a list but found 3``
-on the next capture's piece count, measured 2026-10-13); the pictures are already one size, so the mask is all False.
+a ``NestedTensor`` built directly (:func:`raidar.rfdetr.nested`): the library's own
+``nested_tensor_from_tensor_list`` copies the pictures one by one, and a trace of that loop bakes the batch size in
+(``Expected 5 elements in a list but found 3`` on the next capture's piece count, measured 2026-10-13); the
+pictures are already one size, so the mask is all False.
 """
 
 from typing import Any, Dict
@@ -32,18 +33,9 @@ import torch.nn.functional as F
 from torch import Tensor, nn
 from torpaido.lowering import Context, lowers_model
 
-from raidar.rfdetr import RFDETRPredictor, _any_class_logits
+from raidar.rfdetr import RFDETRPredictor, _any_class_logits, nested
 
 __all__ = ["lower_rfdetr_predictor", "nested", "traceable"]
-
-
-def nested(pictures: Tensor) -> Any:
-    """``pictures`` ``[B, 3, H, W]`` as the library's ``NestedTensor`` with nothing padded (an all-False ``[B, H, W]``
-    mask) — built from the tensor itself, so a trace follows the batch instead of baking the per-image copy loop of
-    ``nested_tensor_from_tensor_list``."""
-    from rfdetr.utilities.tensors import NestedTensor
-
-    return NestedTensor(pictures, torch.zeros_like(pictures[:, 0], dtype=torch.bool))
 
 
 def traceable(network: nn.Module) -> nn.Module:

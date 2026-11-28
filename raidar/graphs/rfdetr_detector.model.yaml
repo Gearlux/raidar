@@ -1,0 +1,33 @@
+# One of RF-DETR's own checkpoints on ONE record: `image` (a uint8 HWC picture) in, `predictions` (Boxes on that
+# picture) out. Written as a model package by examples/package_rfdetr.yaml, which also names its stages.
+#
+# The model is RFDETRPredictor: what the model is (its variant, resolution, query groups, class names) is read
+# from the checkpoint file, so nothing of its architecture is written here.
+#
+# RF-DETR resizes the picture inside itself. `model_frame: model` has the predictor say where — the mapping from
+# the stored picture to the one its network saw is written into the record's `frames` — and `taps` writes the
+# backbone's projected feature map, which is in that frame: one cell per patch. Together they are what
+# matrainer.model_stages.PoolBoxes needs to give a labelled box a feature vector.
+#
+# `raw` writes the predictor's own answer (boxes, scores, labels, and masks for a seg-* model) beside the
+# prediction. It is the entry of the `model_output` stage. Values only: RF-DETR's predict runs in inference mode,
+# so no stage of this graph can be differentiated with respect to the picture.
+flow:
+  copy:
+    op: !class:recordstream.ops.structure.CopyField {src: image, dst: model_input}
+  scale:                                     # uint8 0..255 -> float32 0..1
+    op: !class:recordstream.ops.numpy.Scale {field: model_input}
+  tensor:                                    # HWC -> CHW: what the predictor is handed
+    op: !class:recordstream.ops.torch.ToTensor {field: model_input}
+  detect:
+    op: !class:recordstream.ops.predict.ModelPredict
+      model: !class:raidar.rfdetr.RFDETRPredictor
+        checkpoint_path: ""                  # the package fills this slot with its weights file
+        score_threshold: 0.5
+      kind: detection
+      key: model_input
+      output: predictions
+      taps: {feature_map: backbone.0.projector.stages.0}     # one cell per patch
+      model_frame: model
+      raw: raw
+outputs: detect

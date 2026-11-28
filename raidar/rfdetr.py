@@ -180,6 +180,25 @@ def _decode_rfdetr_predictions(
     return predictions
 
 
+#: ``(sx, sy, ox, oy)``: a point ``(x, y)`` of the picture as handed in is ``(x * sx + ox, y * sy + oy)`` in the
+#: picture the network saw (``recordstream.frames``).
+FrameStep = Tuple[float, float, float, float]
+
+
+def nested(pictures: Tensor) -> Any:
+    """``pictures`` ``[B, 3, H, W]`` as the library's ``NestedTensor`` with nothing padded (an all-False ``[B, H, W]``
+    mask), built from the tensor itself.
+
+    The network accepts a plain tensor too, and converts it with ``nested_tensor_from_tensor_list``, which copies
+    the pictures one by one into a new batch, in place. Two callers cannot have that: a picture that requires a
+    gradient is refused by the in-place copy (``A view was created in no_grad mode and is being modified inplace``),
+    and a trace of the loop bakes the batch size in. The pictures are already one size, so the result is the same.
+    """
+    from rfdetr.utilities.tensors import NestedTensor
+
+    return NestedTensor(pictures, torch.zeros_like(pictures[:, 0], dtype=torch.bool))
+
+
 #: The pretrained RF-DETR checkpoints are COCO-trained — 90 foreground classes. Resolving an
 #: unset ``num_classes`` to this is what lets the DEFAULT node detect out of the box instead of
 #: silently re-heading the checkpoint to a random 1-class head (measured 2026-08-31: the library
@@ -243,7 +262,9 @@ class RFDETRModel(nn.Module):
     Forward contract:
 
     * **Training**: ``forward(images, targets) → {"loss": total}``.
-    * **Eval**: ``forward(images) → List[Dict]`` of per-image predictions.
+    * **Eval**: ``forward(images) → List[Dict]`` of per-image predictions. The forward never sets the gradient
+      mode — the caller does — so a detection's score, or a module inside the network, can be differentiated
+      with respect to the picture.
 
     Args:
         num_classes: Foreground class count. ``None`` (the default) reads it
@@ -292,6 +313,14 @@ class RFDETRModel(nn.Module):
         self.detector: Optional[nn.Module] = None
         self.postprocess: Optional[Any] = None
         self.criterion: Optional[nn.Module] = None
+        # Where the network saw each picture of the last forward (see `last_frames`).
+        self._frames: List[FrameStep] = []
+
+    def last_frames(self) -> List[FrameStep]:
+        """Per picture of the last forward, the step ``(sx, sy, ox, oy)`` from the picture as it was handed in to the
+        one the network saw — what ``ModelPredict(model_frame=)`` writes into each record's frames. This wrapper
+        takes pictures at its resolution only and resizes nothing, so every step is the identity."""
+        return list(self._frames)
 
     def solidify(self) -> nn.Module:
         """Build (once) and return the live detector — confluid's ``flow()``-time hook.
@@ -410,6 +439,9 @@ class RFDETRModel(nn.Module):
                     f"got image[{i}].shape={tuple(img.shape)}. Resize upstream."
                 )
         stacked = torch.stack(images)
+        # Noted from the batch the network is handed, beside each picture as it came in.
+        height, width = stacked.shape[-2:]
+        self._frames = [(width / image.shape[-1], height / image.shape[-2], 0.0, 0.0) for image in images]
         mean = cast(Tensor, self._mean)
         std = cast(Tensor, self._std)
         return (stacked - mean) / std
@@ -460,15 +492,32 @@ class RFDETRModel(nn.Module):
             loss_total = self._criterion_loss(outputs, targets_detr)
             return {"loss": loss_total}
 
+        # Whether the forward keeps its graph is the caller's: every loop and ModelPredict turn gradients off
+        # themselves, and an attribution (AnalysisModel.forward) asks for them. Two things would cut the graph
+        # whatever the caller asked: the network's own conversion of a plain batch (see `nested`), and the
+        # library's post-processing, which runs under its own `no_grad`.
         normalised = self._preprocess(images)
-        outputs = detector(normalised)
+        outputs = detector(nested(normalised))
         target_sizes = torch.tensor(
             [[self.resolution, self.resolution]] * normalised.shape[0],
             device=normalised.device,
         )
-        results = cast(Any, self.postprocess)(outputs, target_sizes)
+        results = _in_the_callers_gradient_mode(self.postprocess)(outputs, target_sizes)
         predictions = _decode_rfdetr_predictions(results, cast(int, self._resolved_num_classes), self.score_threshold)
         return predictions
+
+
+def _in_the_callers_gradient_mode(postprocess: Any) -> Any:
+    """The library's ``PostProcess``, called without the ``torch.no_grad()`` its ``forward`` is decorated with.
+
+    The decorator keeps the undecorated method as ``__wrapped__``; calling that runs every line of the library's
+    post-processing — its selection, its box scaling — in whatever gradient mode the caller is in, so under
+    ``no_grad`` the answer is the same tensors as before. A ``forward`` without the decorator is called as it is.
+    """
+    plain = getattr(getattr(type(postprocess), "forward", None), "__wrapped__", None)
+    if plain is None:
+        return postprocess
+    return lambda *args, **kwargs: plain(postprocess, *args, **kwargs)
 
 
 #: A score cut, between 0 and 1 — the widget range a form or a picker offers.
@@ -547,6 +596,11 @@ class RFDETRPredictor:
     move that object's device too (its ``predict`` places the input by it), which a module's ``to``
     would not.
 
+    For an analysis that reads the model at a stage (``ModelPredict(model_frame=, taps=)``): :meth:`last_frames`
+    says where the network saw each picture, and :meth:`get_submodule` gives a module of the library's network, so
+    its output can be written beside the prediction. Values only — RF-DETR's ``predict`` runs in inference mode and
+    answers numpy arrays, so no gradient reaches the picture; :class:`RFDETRModel` is the wrapper that keeps one.
+
     Args:
         checkpoint_path: The RF-DETR checkpoint to predict with (``checkpoint_best_total.pth`` or
             ``checkpoint_best_ema.pth``; a Lightning ``.ckpt`` of rfdetr <= 1.11 carries no ``args`` and
@@ -587,6 +641,30 @@ class RFDETRPredictor:
         self._device: str = "cpu"
         # Whether the training kept each picture's aspect (`square_resize_div_64: false`), read with the file.
         self._keeps_aspect: bool = False
+        # The (height, width) the library's network was handed on its last call, and from it where the network saw
+        # each picture of the last prediction (see `last_frames`).
+        self._network_size: Optional[Tuple[Any, ...]] = None
+        self._frames: List[FrameStep] = []
+
+    def _keep_network_size(self, _module: nn.Module, inputs: Any) -> None:
+        """Forward pre-hook on the library's network: note the size of the batch ``predict`` hands it.
+
+        Kept as the shape gives it and read as numbers only after a prediction: the hook also runs when the network
+        is traced for a compiled package, where a size turned into a number here would be a tracer warning."""
+        batch = getattr(inputs[0], "tensors", inputs[0])
+        self._network_size = tuple(batch.shape[-2:])
+
+    def last_frames(self) -> List[FrameStep]:
+        """Per picture of the last prediction, the step ``(sx, sy, ox, oy)`` from the picture as it was handed in to
+        the one RF-DETR's network saw — what ``ModelPredict(model_frame=)`` writes into each record's frames, so a
+        box of the handed-in picture can be looked up in a feature map. RF-DETR stretches a picture to the size
+        its network takes and pads nothing, so there is no offset."""
+        return list(self._frames)
+
+    def get_submodule(self, path: str) -> nn.Module:
+        """The module at the dotted ``path`` inside RF-DETR's network (``backbone.0.projector.stages.0``), as
+        ``nn.Module.get_submodule`` finds it — what ``ModelPredict(taps=)`` hooks. Builds the model."""
+        return cast(nn.Module, self.solidify().model.model.get_submodule(path))
 
     def solidify(self) -> Any:
         """Build (once) and return the library's ``RFDETR`` object, on the device last asked for."""
@@ -604,6 +682,8 @@ class RFDETRPredictor:
             if self.score_mode == "any_class":
                 # Typed `PostProcess` by the library; the wrapper only has to be CALLED like one (predict's one use).
                 rf.model.postprocess = cast(Any, _AnyClassPostProcess(rf.model.postprocess, self._counted_slots(rf)))
+            # A model just loaded holds its network (only one optimized for inference gives it up).
+            cast(nn.Module, rf.model.model).register_forward_pre_hook(self._keep_network_size)
             self._rf = rf
         return self._rf
 
@@ -674,11 +754,16 @@ class RFDETRPredictor:
         # `predict` resizes one call's pictures to ONE size: the pictures go in one call per size they need, and their
         # answers back in the order given.
         by_size: Dict[Tuple[int, int], List[int]] = {}
+        handed: List[Tuple[int, int]] = []
         for index, picture in enumerate(pictures):
             height, width = picture.shape[-2:] if isinstance(picture, Tensor) else picture.shape[:2]
+            handed.append((int(height), int(width)))
             by_size.setdefault(self.input_size(int(height), int(width)), []).append(index)
         detections: List[Any] = [None] * len(pictures)
+        frames: Dict[int, FrameStep] = {}
+        self._frames = []
         for size, indices in by_size.items():
+            self._network_size = None
             found_here = rf.predict(
                 [pictures[i] for i in indices],
                 threshold=self.score_threshold,
@@ -687,6 +772,12 @@ class RFDETRPredictor:
             )
             for i, found in zip(indices, found_here if isinstance(found_here, list) else [found_here]):
                 detections[i] = found
+            if self._network_size is not None:  # what the network was handed in this call, beside each picture
+                seen_height, seen_width = (int(side) for side in self._network_size)
+                for i in indices:
+                    frames[i] = (seen_width / handed[i][1], seen_height / handed[i][0], 0.0, 0.0)
+        if len(frames) == len(pictures):
+            self._frames = [frames[i] for i in range(len(pictures))]
         known = len(rf.class_names)
         outputs: List[Dict[str, Tensor]] = []
         for found in detections:
@@ -739,10 +830,12 @@ def _rgb_picture(image: Any) -> Any:
 
 
 __all__ = [
+    "FrameStep",
     "RFDETRModel",
     "RFDETRPredictor",
     "ScoreMode",
     "VariantName",
     "_build_rfdetr_targets",
     "_decode_rfdetr_predictions",
+    "nested",
 ]

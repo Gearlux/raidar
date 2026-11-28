@@ -50,6 +50,33 @@ hooks, model wrappers, the FCOS spec, registrations and configs.
   `scores`, `labels`, on the picture as handed in), `per: detection` because the detector picks its rows. Its scores
   keep their graph; `_decode` never detaches them
   (`tests/test_staged_package.py::test_a_detections_score_can_be_differentiated_with_respect_to_the_picture`).
+- The other wrappers answer `last_frames()` from their library's own values too, never from its resize rule (§18):
+  `RFDETRModel` off the batch it hands the network (the identity: it resizes nothing), `RFDETRPredictor` off the
+  batch RF-DETR's `predict` hands the network (a forward pre-hook; pictures that go in several calls each get their
+  own call's step), `HuggingFaceDetectionModel` off what the checkpoint's processor returned (`pixel_values`' size,
+  or the valid part of `pixel_mask` when it pads, whose start is the offset). Each is held to a rectangle that must
+  land where the step says in the batch the network got (`::test_a_rectangle_lands_in_the_networks_picture_where_the_step_says`
+  in `tests/test_rfdetr_predictor.py` and `tests/test_huggingface_model.py`).
+- `RFDETRModel`'s eval forward keeps the caller's gradient mode by running the library's own code as it is: the
+  batch goes in as `rfdetr.nested(...)` (the network's conversion of a plain batch copies in place and refuses a
+  picture that requires a gradient), and `PostProcess.forward` is called through the `__wrapped__` its `no_grad`
+  decorator keeps — never its body rebuilt from `_select_topk` and `_gather_and_scale_boxes`, never a gradient mode
+  of raidar's. Under `no_grad` the answer is the library's, bit for bit
+  (`tests/test_rfdetr.py::TestTheStageApi`). §18.
+- `RFDETRPredictor` gives values, never a gradient: `get_submodule` hands `ModelPredict(taps=)` a module of the
+  library's network, and RF-DETR's `predict` runs in inference mode and answers numpy arrays. Never copy `predict`'s
+  resize or tail to make a gradient pass; the wrapper that keeps one is `RFDETRModel`
+  (`tests/test_rfdetr_predictor.py::TestTheStageApi::test_rf_detrs_own_predict_keeps_no_gradient`). §18.
+- `HuggingFaceDetectionModel` called with ONE list of pictures is a detector (`detect`): the checkpoint's processor,
+  the model, the processor's `post_process_object_detection`, each picture answered in its own pixels — raidar
+  shapes nothing and sets no gradient mode. A float picture is taken as already in 0..1, any other is the
+  processor's to rescale. Any other call stays the live model's (a trainer's). The module still imports no torch and
+  no transformers; `score_threshold` was appended (`tests/test_huggingface_model.py::TestTheDetectionCall`,
+  `::TestTheStageApi`, `::test_importing_the_module_imports_no_framework`). §18.
+- `raidar/graphs/rfdetr_detector.model.yaml` is the graph of one of RF-DETR's own checkpoints (`RFDETRPredictor`),
+  written as a package by `examples/package_rfdetr.yaml`. Its feature map is the backbone's projection, one cell per
+  patch, so the example states the `stride` (16 px for a detection model, 12 px for a `seg-*` one); the package keeps
+  no gradient, and the stage API says so when asked (`tests/test_rfdetr_staged_package.py`).
 
 ## Backends
 
@@ -120,7 +147,7 @@ hooks, model wrappers, the FCOS spec, registrations and configs.
   backward, a GPU training workaround) that `torch.jit.save` refuses (`Could not export Python function call
   '_DepthwiseConvWithoutCuDNN'`, measured on a real D package); `traceable` binds the same `F.conv2d` on each block in
   place — identical under `no_grad`, how the predictor runs. The batch reaches the network as a `NestedTensor` built
-  directly (`lowering.nested`: the pictures and an all-False mask): the library's `nested_tensor_from_tensor_list`
+  directly (`rfdetr.nested`, which the lowering imports: the pictures and an all-False mask): the library's `nested_tensor_from_tensor_list`
   copies image by image and a trace bakes that loop's count (measured: `Expected 5 elements in a list but found 3` on
   the next capture's piece count). Pinned against the library's pieces on a stand-in network, and against the
   predictor on a real checkpoint when `RAIDAR_RFDETR_CHECKPOINT` is set (slow).
