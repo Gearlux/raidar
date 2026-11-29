@@ -968,6 +968,18 @@ respect to the picture, for any checkpoint the predictor loads. A checkpoint the
 gradients through `RFDETRModel`, behind a resize to its resolution. A Hub checkpoint is packaged as its folder
 (§19).
 
+The graph's score cut is a step after the predictor (`recordstream.ops.predict.CutScores`), the predictor at
+`score_threshold: 0.0`, as in the torchvision and Hub graphs: a setting of the predictor's step is part of the
+space id of everything that step writes, so with the cut inside it two cuts gave two feature-map spaces holding
+the same data. Two things differ from the torchvision graph, and both are accepted. RF-DETR's own cut drops a
+detection scoring exactly its threshold and the step keeps it. And a `seg-*` model builds a mask for every
+detection, where the library skips the masks under its cut: measured on 2026-11-29 with a seg-nano at 96 px on a
+CPU, a 1024 x 1024 picture and a cut keeping 5 detections, the predictor's answer went from 5 masks (5.2 MB,
+71 ms a record) to 64 (67.1 MB, 98 ms). A package that cannot afford that sets a floor,
+`flow.detect.op.model.score_threshold`, and its feature map is then a space of its own. Rejected: leaving this
+one graph with its cut inside the predictor — a detection model, which has no masks, would pay with a feature
+map that depends on the cut.
+
 The gradient answer skips `predict`'s input checks (a picture outside 0..1 is refused by `predict`, not by its
 steps as torch), and groups a call's pictures by their own size, one network call a size, where `predict`
 groups them by the size the network takes.

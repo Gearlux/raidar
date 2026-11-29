@@ -938,9 +938,14 @@ folder (`hf download PekingU/rtdetr_v2_r18vd --local-dir runs/hub/rtdetr_v2_r18v
 feature map (32 px a cell); another family names its own module as an override of the package
 (`flow.detect.op.taps`).
 
-The torchvision package cuts by score in a last step of its own: the detector answers every box it finds and
+Each of the three packages cuts by score in a last step of its own: the detector answers every box it finds and
 the step `cut` keeps those scoring at least 0.5. Another cut is the override `flow.cut.op.threshold`; it changes
 the prediction and nothing before it, so a feature map read at one cut is the same data at any other.
+
+A `seg-*` RF-DETR model builds a mask for every detection it answers, each at the picture's size, and the
+package's `model_output` holds them all. Where that is too much, the override
+`flow.detect.op.model.score_threshold` (0.05, say) is a floor under which the predictor answers nothing; a feature
+map read under a floor is then a space of its own.
 
 ## Discovery
 

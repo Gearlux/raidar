@@ -13,6 +13,16 @@
 # prediction. It is the entry of the `model_output` stage. Asked for a gradient (the caller's gradient mode on, a
 # picture that requires one), the predictor answers boxes, scores and labels with their graph, so a detection's
 # score and the feature map can be differentiated with respect to the picture.
+#
+# The score cut is a step of its own, `cut`, AFTER the predictor: the predictor answers every detection
+# (`score_threshold: 0.0`) and `cut` keeps the ones that score enough. So another cut changes the prediction and
+# nothing the predictor's step wrote: the feature map and the predictor's own answer stay comparable across cuts.
+# Set the cut with `flow.cut.op.threshold`.
+#
+# A seg-* model then builds a mask for EVERY detection, at the picture's size, and `raw` holds them all: one byte
+# a pixel a detection, and as many detections as the model has queries. Where that is too much, a floor on the
+# predictor (`flow.detect.op.model.score_threshold: 0.05`) bounds it; that floor is a setting of the predictor's
+# step, so the feature map read under it is a space of its own.
 flow:
   copy:
     op: !class:recordstream.ops.structure.CopyField {src: image, dst: model_input}
@@ -24,11 +34,14 @@ flow:
     op: !class:recordstream.ops.predict.ModelPredict
       model: !class:raidar.rfdetr.RFDETRPredictor
         checkpoint_path: ""                  # the package fills this slot with its weights file
-        score_threshold: 0.5
+        score_threshold: 0.0                 # every detection the predictor gives; the cut is the next step's
       kind: detection
       key: model_input
       output: predictions
       taps: {feature_map: backbone.0.projector.stages.0}     # one cell per patch
       model_frame: model
       raw: raw
-outputs: detect
+  cut:                                       # the prediction: the boxes that score at least the threshold
+    op: !class:recordstream.ops.predict.CutScores {field: predictions, threshold: 0.5}
+    from: detect
+outputs: cut

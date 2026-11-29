@@ -102,6 +102,10 @@ hooks, model wrappers, the FCOS spec, registrations and configs.
   written as a package by `examples/package_rfdetr.yaml`. Its feature map is the backbone's projection, one cell per
   patch, so the example states the `stride` (16 px for a detection model, 12 px for a `seg-*` one); its feature map
   and a detection's score differentiate with respect to the picture (`tests/test_rfdetr_staged_package.py`).
+  It ends in the `cut` step like the torchvision graph, its predictor at `score_threshold: 0.0`
+  (`::test_the_score_cut_is_part_of_the_predictions_space_and_of_nothing_before`). A `seg-*` model then builds
+  a mask for every detection, all of them in `raw`; a package that cannot afford them sets a floor with
+  `flow.detect.op.model.score_threshold`, never by moving the graph's cut back into the predictor's step.
 
 ## Backends
 

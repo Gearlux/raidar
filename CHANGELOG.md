@@ -47,7 +47,10 @@ All notable changes to this project are documented here. The format follows
 - **RF-DETR's own checkpoint as a model package with stages** — `raidar/graphs/rfdetr_detector.model.yaml` runs
   `RFDETRPredictor` on one record and writes, beside its boxes, the backbone's projected feature map and the frame
   the network saw the picture in; `examples/package_rfdetr.yaml` writes it as a package with the stages
-  `model_input`, `feature_map`, `model_output` and `output`.
+  `model_input`, `feature_map`, `model_output` and `output`. The graph ends in a `cut` step
+  (`recordstream.ops.predict.CutScores`, threshold 0.5, set with `flow.cut.op.threshold`) and its predictor
+  answers every detection, so the feature map and the predictor's own answer do not depend on the cut. A `seg-*`
+  model then builds a mask for every detection; `flow.detect.op.model.score_threshold` is a floor for it.
 - **A gradient through `RFDETRPredictor`** — with the caller's gradient mode on and a picture that requires a
   gradient, the predictor answers `boxes`, `scores` and `labels` with their graph, so a detection's score or a
   module inside the network can be differentiated with respect to the picture, for any checkpoint it loads (a

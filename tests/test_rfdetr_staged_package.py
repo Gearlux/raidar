@@ -17,16 +17,18 @@ torch = pytest.importorskip("torch")
 rfdetr = pytest.importorskip("rfdetr")
 
 from matrainer.model_package import PackageModel  # noqa: E402
-from matrainer.model_stages import AnalysisModel, ModelStage, PoolBoxes  # noqa: E402
+from matrainer.model_stages import AnalysisModel, ModelStage, PoolBoxes, stage_space_id  # noqa: E402
 from recordstream.frames import frames_of, map_record_boxes  # noqa: E402
 from recordstream.items import Boxes  # noqa: E402
+
+from raidar.rfdetr import RFDETRPredictor  # noqa: E402
 
 _ROOT = Path(__file__).resolve().parents[1]
 _GRAPH = _ROOT / "raidar" / "graphs" / "rfdetr_detector.model.yaml"
 _SLOT = "flow.detect.op.model.checkpoint_path"
 
 # Every detection at any score, on the CPU: the weights are random.
-_SETTINGS: Dict[str, Any] = {"flow.detect.op.model.score_threshold": 0.0, "flow.detect.op.device": "cpu"}
+_SETTINGS: Dict[str, Any] = {"flow.cut.op.threshold": 0.0, "flow.detect.op.device": "cpu"}
 
 
 @pytest.fixture(scope="module")
@@ -63,6 +65,8 @@ def test_the_example_declares_the_stages_the_graph_gives(package: str) -> None:
     stages = AnalysisModel(package).stages()
     assert list(stages) == ["model_input", "feature_map", "model_output", "output"]
     assert stages["model_output"].per == "detection" and stages["model_output"].frame == "record"
+    # The predictor's step writes what is inside it and its own answer; the score cut after it holds the output.
+    assert [stages[name].step for name in ("feature_map", "model_output", "output")] == ["detect", "detect", "cut"]
     assert stages["feature_map"].more == {"stride": 16} and stages["feature_map"].frame == "model"
 
 
@@ -102,6 +106,33 @@ def test_a_labelled_box_is_pooled_from_its_own_cells(package: str) -> None:
     assert not np.allclose(pooled[0], pooled[1], rtol=1e-2, atol=0.0)
 
 
+def test_the_score_cut_is_part_of_the_predictions_space_and_of_nothing_before(package: str) -> None:
+    other_cut = {**_SETTINGS, "flow.cut.op.threshold": 0.9}
+    for stage in ("model_input", "feature_map", "model_output"):
+        assert stage_space_id(package, stage, _SETTINGS) == stage_space_id(package, stage, other_cut)
+    assert stage_space_id(package, "output", _SETTINGS) != stage_space_id(package, "output", other_cut)
+
+
+def test_the_score_cut_drops_boxes_from_the_prediction_and_none_from_the_predictors_own_answer(package: str) -> None:
+    record = _record()
+    everything = AnalysisModel(package, overrides=_SETTINGS)
+    scores = np.sort(everything.transform(record, to="model_output")["scores"])
+    found = len(scores)
+    assert found > 2 and scores[0] < scores[-1]
+    # A cut BETWEEN two scores: RF-DETR's own cut drops a detection scoring exactly its threshold, this step keeps
+    # it, and between two scores the two agree.
+    middle = found // 2
+    between = (float(scores[middle - 1]) + float(scores[middle])) / 2
+    half = AnalysisModel(package, overrides={**_SETTINGS, "flow.cut.op.threshold": between})
+    kept = half.transform(record)
+    assert len(everything.transform(record).boxes) == found and len(kept.boxes) == found - middle
+    assert float(np.min(kept.scores)) > between
+    assert len(half.transform(record, to="model_output")["scores"]) == found  # the predictor's answer: every detection
+    np.testing.assert_array_equal(
+        everything.transform(record, to="feature_map"), half.transform(record, to="feature_map")
+    )
+
+
 def test_the_feature_map_can_be_differentiated_with_respect_to_the_picture(package: str) -> None:
     model = AnalysisModel(package, overrides=_SETTINGS)
     assert model.gradient_paths() == [("model_input", "feature_map"), ("model_input", "model_output")]
@@ -115,7 +146,10 @@ def test_the_feature_map_can_be_differentiated_with_respect_to_the_picture(packa
     features.abs().sum().backward()
     assert picture.grad is not None and picture.grad.shape == picture.shape and float(picture.grad.abs().sum()) > 0
 
-    with pytest.raises(ValueError, match="keeps no gradients"):
+    inner = model.internal_model("feature_map")
+    assert isinstance(inner, RFDETRPredictor)
+    assert model.internal_model() is inner  # with no stage: the network step's, whichever step holds the output
+    with pytest.raises(ValueError, match="written by step 'cut', a CutScores, which holds no network"):
         model.forward([picture], to="output")
 
 
