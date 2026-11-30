@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **An RF-DETR training starts from a checkpoint file at epoch 0** — `RFDETRDetector(weights=…)` on a fit builds the
+  model from that file (RF-DETR's `pretrain_weights` route, winning over `pretrained`), with a fresh optimizer,
+  learning rate and epoch count. Until now a fit ignored `weights` and started from the published weights.
+  `weights` with `train_config.resume` (which carries a run on) is refused.
+
 ### Changed
 - **The torchvision detector package cuts by score in a step of its own** — `raidar/graphs/torchvision_detector.model.yaml`
   ends in a `cut` step (`recordstream.ops.predict.CutScores`, threshold 0.5) and its detector answers every box.

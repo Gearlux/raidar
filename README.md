@@ -457,7 +457,9 @@ passes `train_config`'s `scale_jitter` to RF-DETR's transforms as its own folder
 
 
 `raidar evaluate --framework rfdetr` runs RF-DETR's native validation/test loop over a trained
-checkpoint (`weights:`). The wired `trackers:` receive the run's **record** (provenance, config,
+checkpoint (`weights:`). On a training, `weights:` is where it starts: one of RF-DETR's checkpoint files
+(`checkpoint_best_total.pth`), at epoch 0 with a fresh optimizer; `train_config: {resume: <run>/last.ckpt}`
+carries a run on instead, its epoch count and optimizer included — never both. The wired `trackers:` receive the run's **record** (provenance, config,
 manifest, log file, final-metrics sidecar). A run over streams (`train_set:` / `val_set:`) also makes
 each tracker a logger of RF-DETR's loop, so every epoch's losses and mAP land in the same tracker run
 — one MLflow run holds the curves, the config and the log. A run over a dataset folder (`data:`) is

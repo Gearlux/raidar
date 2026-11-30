@@ -128,9 +128,12 @@ class RFDETRDetector(TorchRunner, ProgressReporting):
             segmentation model ``"seg-nano"`` / ``"seg-small"`` / ``"seg-medium"`` / ``"seg-large"`` /
             ``"seg-xlarge"`` — trained from the same box dataset on disk (``dataset_file: yolo``: a box
             label is read as its four-corner polygon).
-        pretrained: Start from RF-DETR's COCO-pretrained weights on a fit.
-        weights: Trained checkpoint to EVALUATE (``task="evaluate"``/``"test"``) — loaded via
-            RF-DETR's own ``model_config.pretrain_weights`` path, which handles head re-sizing.
+        pretrained: Start from RF-DETR's COCO-pretrained weights on a fit (not read when ``weights`` is set).
+        weights: One of RF-DETR's own checkpoint files: on a fit, the weights the training STARTS from, at epoch 0
+            with a fresh optimizer (it wins over ``pretrained``; to carry a run on instead, its epoch count and
+            optimizer included, set ``train_config.resume`` — never both); on ``evaluate``/``test``, the trained
+            checkpoint to score. Loaded via RF-DETR's own ``model_config.pretrain_weights`` path, which handles
+            head re-sizing.
         resolution: Square input size; ``None`` uses the variant default.
         task: Entry point :meth:`run` dispatches to (``fit`` / ``evaluate`` / ``test``).
         epochs: Training epochs.
@@ -258,6 +261,11 @@ class RFDETRDetector(TorchRunner, ProgressReporting):
 
     def _validate_fit_inputs(self) -> None:
         self._refuse_kept_size_on_disk()
+        if self.weights and self.train_config.get("resume"):
+            raise ValueError(
+                "RFDETRDetector: `weights` starts a fit at epoch 0 from that file, `train_config.resume` carries a "
+                "run on from its checkpoint — set one."
+            )
         stream = self._stream_wired()
         if self.data is not None and stream:
             raise ValueError(
@@ -410,7 +418,7 @@ class RFDETRDetector(TorchRunner, ProgressReporting):
         return ensure_materialized(flow(source))
 
     # ---- fit: the two input modes ------------------------------------------- #
-    def _build_rf(self, num_classes: int, pretrained: bool) -> Any:
+    def _build_rf(self, num_classes: int, pretrained: bool, weights: Optional[str] = None) -> Any:
         from raidar.rfdetr import _build_rfdetr
 
         return _build_rfdetr(
@@ -418,6 +426,7 @@ class RFDETRDetector(TorchRunner, ProgressReporting):
             num_classes=num_classes,
             pretrained_detector=pretrained,
             resolution=self.resolution,
+            weights_file=weights,
             model_config=self.model_config,
         )
 
@@ -449,7 +458,9 @@ class RFDETRDetector(TorchRunner, ProgressReporting):
         """Hand off to RF-DETR's native ``.train()`` over an on-disk dataset directory — verbatim."""
         self._seed_before_the_model_is_built()
         rf = self._build_rf(
-            self.num_classes if self.num_classes is not None else _DEFAULT_DISK_NUM_CLASSES, self.pretrained
+            self.num_classes if self.num_classes is not None else _DEFAULT_DISK_NUM_CLASSES,
+            self.pretrained,
+            self.weights,
         )
         kwargs = self._config_kwargs(str(self.data))
         kwargs.setdefault("device", self.device)
@@ -479,7 +490,7 @@ class RFDETRDetector(TorchRunner, ProgressReporting):
         self.train_set = self._prepare_stream(self.train_set)
         self.val_set = self._prepare_stream(self.val_set)
         self.test_set = self._prepare_stream(self.test_set)
-        rf = self._build_rf(self.num_classes, self.pretrained)
+        rf = self._build_rf(self.num_classes, self.pretrained, self.weights)
         cfg = rf.get_train_config(**self._config_kwargs("."))
 
         module = RFDETRModelModule(rf.model_config, cfg)

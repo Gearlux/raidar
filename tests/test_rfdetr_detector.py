@@ -80,6 +80,48 @@ def test_fit_stream_requires_both_train_and_val() -> None:
         RFDETRDetector(train_set=[], num_classes=2, class_names={0: "a"})._validate_fit_inputs()
 
 
+def test_weights_and_a_resume_together_are_refused() -> None:
+    """`weights` starts a fit at epoch 0 from that file, `train_config.resume` carries a run on: one or the other."""
+    stream: dict = dict(train_set=[], val_set=[], num_classes=2, class_names={0: "a"})
+    with pytest.raises(ValueError, match=r"`weights`.*`train_config\.resume`.*set one"):
+        RFDETRDetector(weights="/w.pth", train_config={"resume": "/r/last.ckpt"}, **stream)._validate_fit_inputs()
+    RFDETRDetector(weights="/w.pth", train_config={"resume": None}, **stream)._validate_fit_inputs()
+    RFDETRDetector(train_config={"resume": "/r/last.ckpt"}, **stream)._validate_fit_inputs()
+
+
+class _Built(Exception):
+    """Stops a fit right after its model is built."""
+
+
+@pytest.mark.parametrize("weights", [None, "/runs/run001/checkpoint_best_total.pth"])
+@pytest.mark.parametrize("mode", ["disk", "stream"])
+def test_a_fit_starts_from_the_weights_file_it_is_given(monkeypatch: Any, mode: str, weights: Any) -> None:
+    """A fit with `weights` builds its model from that file (RF-DETR's `pretrain_weights` route: epoch 0, a fresh
+    optimizer); without it the model is built as before, from the published weights when `pretrained`."""
+    if mode == "stream":
+        pytest.importorskip("rfdetr.training")
+    import raidar.rfdetr as rfmod
+
+    built: dict = {}
+
+    def build(*args: Any, **kwargs: Any) -> Any:
+        built.update(kwargs)
+        raise _Built
+
+    monkeypatch.setattr(rfmod, "_build_rfdetr", build)
+    if mode == "disk":
+        detector = RFDETRDetector(data="/d", weights=weights)
+        fit = detector._fit_disk_mode
+    else:
+        sets: dict = dict(train_set=[{"image": None}], val_set=[{"image": None}])
+        detector = RFDETRDetector(weights=weights, num_classes=2, class_names={0: "a", 1: "b"}, **sets)
+        fit = detector._fit_stream_mode
+    with pytest.raises(_Built):
+        fit()
+    assert built["weights_file"] == weights
+    assert built["pretrained_detector"] is True
+
+
 def test_keep_picture_size_is_refused_on_a_disk_dataset() -> None:
     """A disk dataset is read by RF-DETR's own loader, whose resize this runnable does not build."""
     with pytest.raises(ValueError, match=r"keep_picture_size works on train_set/val_set streams only"):
