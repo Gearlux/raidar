@@ -1,0 +1,42 @@
+# Score the cppe-5 RF-DETR run on the test split — the run `examples/train_cppe5.yaml --framework rfdetr` wrote —
+# and write its evaluation beside it, in ./runs/rfdetr_cppe5/evaluation/cppe5-test/:
+#
+#   recordstream run examples/evaluate_cppe5.yaml
+#
+# The STREAM predicts: its last step is a ModelPredict over the run's own checkpoint (RF-DETR's file, read by
+# RFDETRPredictor), so evaluating another kind of model is another model in that step and nothing else.
+# DetectionEvaluation only scores what the records hold — the truth under `target`, the model's boxes under
+# `predictions` — and writes the tables (raidar/detection_evaluation.py lists them): COCO mAP, precision, recall and
+# F1 at every confidence with the F1 peak, per class correct / misclassified / missed / false alarm, the confusion
+# with background, every box's outcome, the median time per record and the device.
+#
+# The predictor answers EVERY box (score_threshold 0.0): the confidence is the evaluation's to sweep, and a cut in
+# the model would hide the low scores the curves start from.
+
+run_folder: ./runs/rfdetr_cppe5          # another run: this and the checkpoint below
+
+runnable: !class:raidar.detection_evaluation.DetectionEvaluation
+  run_folder: !ref:run_folder
+  name: cppe5-test
+  class_names: { 0: Coverall, 1: Face_Shield, 2: Gloves, 3: Goggles, 4: Mask }
+  iou_threshold: 0.5
+  records: !class:recordstream.core.stream.Stream
+    source: !class:recordstream.sources.huggingface.HuggingFaceSource()
+      path: rishitdagli/cppe-5
+      split: test               # 29 rows
+      input_feature: image
+      target_feature: objects
+    ops:
+      - !class:recordstream.ops.target.CocoToTorchVisionDetection
+        bbox_format: xywh       # cppe-5 boxes are COCO [x, y, w, h]
+        label_offset: 0         # RF-DETR is 0-indexed, as the training's rfdetr block
+      - !class:recordstream.ops.image.ConvertMode
+        mode: RGB               # cppe-5 mixes RGB/RGBA/grayscale
+      - !class:recordstream.ops.numpy.Scale {}     # uint8 0..255 -> float32 0..1
+      - !class:recordstream.ops.torch.ToTensor {}  # HWC -> CHW: what the predictor is handed
+      - !class:recordstream.ops.predict.ModelPredict
+        model: !class:raidar.rfdetr.RFDETRPredictor
+          checkpoint_path: ./runs/rfdetr_cppe5/checkpoint_best_total.pth
+          score_threshold: 0.0
+        kind: detection
+        output: predictions

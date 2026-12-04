@@ -7,6 +7,16 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **Evaluating a detector writes its tables beside the run** — `raidar.detection_evaluation.DetectionEvaluation`, a
+  runnable, scores a stream whose last step predicts (`ModelPredict`) and writes `<run>/evaluation/<set>/`: COCO mAP,
+  precision, recall and F1 at every confidence with the optimal one, per class correct, misclassified, missed and false
+  alarms, the confusion with background, every box's outcome over each stretch of confidence it holds (`from`,
+  `to`), the median time per record and the device. A predicted box whose model names no classes is named by the
+  truth's. With `recall_by` (a value every truth box carries, its SNR) the recall is also written per band of it
+  (`recall_by.csv`, the bands `recall_edges`), and each truth box lists its value and band in `outcomes.csv`. The
+  summary's `picture` is the median size of the pictures the truth lies on (`Boxes.canvas`). `records.csv` names the
+  file each record was read from (its `file` entry, the setting `file`), so a reader opens a box's record.
+  `examples/evaluate_cppe5.yaml` evaluates the cppe-5 RF-DETR run: `recordstream run examples/evaluate_cppe5.yaml`.
 - **An RF-DETR training starts from a checkpoint file at epoch 0** — `RFDETRDetector(weights=…)` on a fit builds the
   model from that file (RF-DETR's `pretrain_weights` route, winning over `pretrained`), with a fresh optimizer,
   learning rate and epoch count. Until now a fit ignored `weights` and started from the published weights.

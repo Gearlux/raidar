@@ -963,6 +963,36 @@ keypoint targets, not the `{boxes, labels}` shape `recordstream.batch_boxes` yie
 off the `confluid.configurables` entry points (one per registering module); there are no
 hand-written manifest files.
 
+## Evaluating a detector — `raidar.detection_evaluation.DetectionEvaluation`
+
+An evaluation scores a model on one evaluation set and writes its tables beside the run, in
+`<run>/evaluation/<set>/`, so a dashboard, a comparison or a script reads the same files. It is a runnable like any
+other, with no verb of its own:
+
+```bash
+recordstream run examples/evaluate_cppe5.yaml     # ./runs/rfdetr_cppe5/evaluation/cppe5-test/
+```
+
+The **stream predicts**: its last step is a `ModelPredict` (`kind: detection`) over any model wrapper, so the
+evaluation only scores what the records hold — the truth under `target`, the model's boxes and scores under
+`predictions`. Let the model answer every box (`score_threshold: 0.0`): the confidence is the evaluation's to sweep.
+
+| File | Holds |
+|---|---|
+| `summary.yaml` | mAP at IoU 0.50, 0.75 and 0.50:0.95 (COCO's, held to torchmetrics'), precision, recall and F1 at the optimal confidence (where F1 peaks), the median time per record (reading, preprocessing and prediction) and the device; `picture`, the median height and width of the pictures the truth lies on (`Boxes.canvas`), when they name it |
+| `thresholds.csv` | precision, recall, F1 and their counts at each confidence 0.00 … 1.00 |
+| `per_class.csv` | per class at each confidence: its truth boxes, correct, misclassified, missed, and its false alarms |
+| `confusion.csv` | per confidence: truth class × predicted class, `background` for the missed boxes and the false alarms |
+| `classes.csv` | per class: its truth boxes, AP 50 and AP 50:95 |
+| `pr.csv` | per class and `all`: precision at COCO's 101 recall points, at `iou_threshold` |
+| `outcomes.csv` | every box, truth and predicted, a row per stretch of confidence it keeps one outcome over: `from`, `to`, the `outcome`, and the box it was paired with (`pair`, `paired_class`, `iou`) — a predicted box has no row above its score; with `recall_by` a truth box also lists its `value` and `band` |
+| `records.csv` | every record's id (the `record` of `outcomes.csv`) and the file it was read from, its `file` entry (the setting `file`; blank when the record names none) |
+| `recall_by.csv` | with `recall_by` set (a value every truth box carries in `Boxes.extras`, its SNR say): per confidence, class and `all`, and band of that value (`recall_edges`, else five bands of as many boxes; `none` for a box without it), the truth boxes, those found and the recall |
+
+A truth box is *correct* when a box of its class overlaps it by `iou_threshold` (0.5), *misclassified* when only a box
+of another class does, else *missed*; a predicted box that finds nothing is a *false alarm*. A predicted box whose model names no classes
+(`Boxes.classes` empty) is named by the truth's. A second evaluation of the same set replaces the folder whole.
+
 ## What the run record says about the model
 
 Every model wrapper here names the weight artifacts it loads, so a run's manifest points at them
