@@ -1076,3 +1076,41 @@ recordstream run examples/package_huggingface.yaml --checkpoint runs/hub/rtdetr_
 **What you may change.** The graph's tap and its stride, the cut's default. What must hold: the slot is the folder;
 no count in a graph that predicts; an unset count never refused, and never a re-initialised head without a count.
 Pins: `tests/test_huggingface_staged_package.py`, `tests/test_huggingface_model.py::TestTheHeadACheckpointIsLoadedWith`.
+
+---
+
+## 20. An evaluation scores what a stream predicted, and writes its tables beside the run (2026-12-03)
+
+**Context.** A training dashboard opens a run on its evaluation: mAP, precision, recall and F1 against the confidence
+with the optimal point, per class what was found, missed and confused, the confusion with background, every box's
+outcome, and how long a record takes. raidar logged per-class mAP as text and a global TP/FP/FN
+(`DetectionConfusionMatrix`), each backend in its own `test` task, and nothing was kept as tables. The dashboard's
+design (accepted 2026-12-03) fixes where an evaluation lands, `<run>/evaluation/<set>/`, and that it is a runnable
+config run from the command line, never a verb.
+
+**Decision.** `DetectionEvaluation` is a runnable that scores a STREAM of records holding the truth and the model's
+answer; the stream predicts, its last step a `ModelPredict` over any model wrapper (`RFDETRPredictor`,
+`TorchVisionDetectionModel`, `HuggingFaceDetectionModel`, a package). It owns no model and no loop — so it is not the
+evaluator class §2 forbids: a backend's `test` task is unchanged, and this is the one scorer every model shares. It
+computes, numpy only:
+
+* COCO's mAP as pycocotools does it (per image and class the best `max_detections` boxes, greedy matching in score
+  order to the most-overlapping free truth box, precision made non-increasing and read at 101 recall points), held to
+  torchmetrics' `MeanAveragePrecision` on random sets. A degenerate box (negative width) is the one place they part:
+  pycocotools ignores it through its negative area;
+* the outcomes at each confidence 0.00 … 1.00: matched in its own class first — a box's own-class match never
+  depends on boxes scoring less, so a confidence only takes matches away — then a left-over truth box paired with a
+  left-over box of another class (misclassified); the rest missed and false alarms;
+* every box's outcome as STRETCHES of confidence: a row per stretch over which its outcome and its pair hold
+  (`from`, `to`), so a reader (rederai's Evaluate tab) lists a confusion cell's boxes at any confidence of the grid
+  without the evaluation run again — a predicted box has no row above its score;
+* the time from asking the stream for a record to having it (reading, rendering and prediction), median over the
+  set, and the device the `ModelPredict` step moved its model to (`ModelPredict.resolved_device`, recordstream).
+
+**Measured.** The cppe-5 RF-DETR nano run (`examples/evaluate_cppe5.yaml`, 29 test pictures, 207 boxes, Apple M3 Pro
+GPU): mAP 50:95 0.348 and mAP 50 0.601, against 0.344 and 0.578 RF-DETR's own loop logged on the same split; optimal
+confidence 0.25 (F1 0.68); 34 ms a record; 5 s in all.
+
+**What you may change.** The files' columns grow by appending; a new table is a new file named in `summary.yaml`'s
+`files`. What must hold: the stream predicts, the folder is written whole, the mAP stays torchmetrics' — pins in
+`tests/test_detection_evaluation.py`.
