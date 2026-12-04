@@ -26,7 +26,9 @@ registered metrics + `native_batch`, not to be confused with `detection_torch.py
 `torchvision_detection.py` (builder registrations); the model wrappers `rfdetr.py`,
 `huggingface_model.py`, `torchvision_model.py`; `fcos/` (spec, five implementations,
 `FcosTargets`); `crop.py` (`RandomCropDetection`, one piece size before a detector's own resize); `cli.py` (the `FRAMEWORKS` table only); `__init__.py` (lazy exports over
-`_BACKEND_NAMES`). Example: `examples/train_cppe5.yaml`. Sweep: `examples/sweep/`.
+`_BACKEND_NAMES`); `detection_evaluation.py` (`DetectionEvaluation`, a detector scored on one set, its tables in
+`<run>/evaluation/<set>/`). Examples: `examples/train_cppe5.yaml`, `examples/evaluate_cppe5.yaml`. Sweep:
+`examples/sweep/`.
 
 **Who owns what:** recordstream owns records, collate, `batch_boxes`/`batch_metadata`, the
 target ops and `DetectionOutput`. matrainer owns the trainer machinery, tracking, metric slots,
@@ -290,6 +292,28 @@ hooks, model wrappers, the FCOS spec, registrations and configs.
   `/recall`). jax and mlx `initialize()` call `solidify()` explicitly. jax jits its steps once;
   `MlxFcos` keeps its network in the PUBLIC attribute `net`. (`tests/test_jax_detector.py`,
   `tests/test_mlx_detector.py`)
+
+## Evaluation
+
+- `DetectionEvaluation` SCORES records and predicts nothing: the stream it is given predicts (a `ModelPredict` step),
+  so every model is evaluated the same way. It is no backend's evaluator — a backend's `test` task stays its own
+  `@entrypoint`. §20.
+- It writes `<run>/evaluation/<name>/` whole, built in a hidden folder beside it and moved in place (a reader never
+  sees half), and a second evaluation replaces the first. The parameter is `run_folder`, never `run`, which would
+  shadow `run()`. (`tests/test_detection_evaluation.py::TestTheFolderItWrites`)
+- Its mAP is COCO's, held to torchmetrics' `MeanAveragePrecision` (50, 75, 50:95, per class); a change to the matching
+  or the accumulation keeps that test green
+  (`tests/test_detection_evaluation.py::test_the_map_is_cocos_as_torchmetrics_computes_it`).
+- The outcomes at a confidence use every box scoring at least it: matched in its own class first (pycocotools'
+  matching at `iou_threshold`), then a truth box left over paired with a left-over box of another class
+  (misclassified); the rest are missed and false alarms.
+  (`tests/test_detection_evaluation.py::TestTheOutcomes`)
+- `outcomes.csv` holds a row per box and STRETCH of confidence (`from`, `to`) over which its outcome and its pair
+  hold, so a reader finds a confusion cell's boxes at any confidence without the evaluation run again; a predicted
+  box has no row above its score. A predicted box without a vocabulary is named by the truth's `Boxes.classes`.
+- `records.csv` names each record's file (the record's `file` entry, blank when it names none): an outcome's
+  `record` is an id, never a path, and a reader opens a box's record through this table
+  (`tests/test_detection_evaluation.py::TestEachRecordsFile`).
 
 ## Config and CLI
 
