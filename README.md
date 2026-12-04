@@ -385,9 +385,8 @@ keeping as many boxes, the one keeping the most box area wins (a box whole rathe
 starting nearest the picture's middle. A picture without boxes gets the middle piece. The search is exact: every place
 where a piece edge meets a box edge is tried, on both axes. The boxes outside the piece are not in the output.
 
-Measured (2026-10-12, seg-nano at 504, one epoch over 130 + 65 pictures 504 px wide and 100, 1 008 or 3 000 rows
-tall): it trains — mask losses and `val/segm_mAP_*` written. Without the cut, the same folder read by RF-DETR's
-shape-keeping resize stops on the masks' sizes, and a 504 x 3000 picture reaches the model 224 px wide.
+Without the cut, a folder of pictures of several heights read by RF-DETR's shape-keeping resize stops on the masks'
+sizes, and a 504 x 3000 picture reaches the model 224 px wide.
 
 **Validate on every piece — `raidar.crop.PieceSource`.** The middle piece of a picture much larger than the piece is a
 small sample of it: on pictures 19 530 px wide cut to 819 px pieces, the middle pieces held 262 of 5 124 validation
@@ -406,8 +405,7 @@ records from one would make the stream iterable-only:
 ```
 
 Each piece's record names its place, `piece: {picture, top, left}`. The pieces are counted on first use by reading
-every picture once; a picture is then read once for a run of its pieces read in order. Measured (2026-11-24, RF-DETR
-small at 832 on an M4 Max): 5 112 pieces of 819 x 819 in 1.1 min a validation pass.
+every picture once; a picture is then read once for a run of its pieces read in order.
 
 ### A picture at its own size — `RFDETRDetector(keep_picture_size=True)`
 
