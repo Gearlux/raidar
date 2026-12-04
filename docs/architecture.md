@@ -916,6 +916,11 @@ answer (`recordstream.ops.predict.ModelPredict` with `taps`, `model_frame` and `
 the picture as handed in to the one its network saw — from what its library did, never from the library's resize
 rule restated:
 
+- `TorchVisionDetectionModel` notes the step with a forward hook on the detector's own transform, the module that
+  resizes inside a torchvision detector. Its eval forward sets no gradient mode, and `_decode` never detaches the
+  scores, so the graph's `raw` entry — the wrapper's own answer per picture (`boxes`, `scores`, `labels`, on the
+  picture as handed in; `per: detection`, because the detector picks its rows) — differentiates with respect to the
+  picture.
 - `RFDETRModel` resizes nothing (it refuses a picture not at its resolution): the step is read off the batch it hands
   the network, and is the identity.
 - `RFDETRPredictor` reads the size of the batch RF-DETR's `predict` hands the network, with a forward pre-hook on
@@ -1010,7 +1015,7 @@ library's own values; no gradient mode set by a wrapper; ONE mirror of `predict`
 Pins: `tests/test_rfdetr.py::TestTheStageApi`, `tests/test_rfdetr_predictor.py`
 (`TestWhereTheNetworkSawThePicture`, `TestTheStageApi`, `TestAGradientWhenOneIsAsked`), `tests/test_huggingface_model.py`
 (`TestTheDetectionCall`, `TestWhereTheNetworkSawThePicture`, `TestTheStageApi`),
-`tests/test_rfdetr_staged_package.py`.
+`tests/test_rfdetr_staged_package.py`, `tests/test_staged_package.py` (the torchvision graph).
 
 ## 19. A Hub checkpoint is packaged as its folder, and predicts with its own head (2026-11-28)
 
@@ -1076,3 +1081,56 @@ recordstream run examples/package_huggingface.yaml --checkpoint runs/hub/rtdetr_
 **What you may change.** The graph's tap and its stride, the cut's default. What must hold: the slot is the folder;
 no count in a graph that predicts; an unset count never refused, and never a re-initialised head without a count.
 Pins: `tests/test_huggingface_staged_package.py`, `tests/test_huggingface_model.py::TestTheHeadACheckpointIsLoadedWith`.
+
+## 20. The RF-DETR predictor is lowered as the library's own inference path, at a fixed size (2026-10-13)
+
+**Context.** A package compiler turns a detection graph into one fixed-size torch program. `RFDETRPredictor`
+predicts through the library's `RFDETR.predict` (§10), which a trace cannot follow as it is: it drops the rows under
+the score cut, so the row count changes with the picture; it answers numpy arrays; and two pieces of the library's
+network do not survive a trace, both measured on 2026-10-13 on a real segmenting package. The segmentation head's
+`DepthwiseConvBlock` routes its depthwise convolution through a custom autograd Function (cuDNN off in forward and
+backward, a workaround for GPU training), which `torch.jit.save` refuses (`Could not export Python function call
+'_DepthwiseConvWithoutCuDNN'`). And the library's `nested_tensor_from_tensor_list` copies the batch picture by
+picture, so a trace bakes that loop's count in (`Expected 5 elements in a list but found 3` on the next capture's
+number of pieces).
+
+**Decision.** `raidar.lowering` (the `[compile]` extra, found through the `torpaido.lowerings` entry point) lowers the
+predictor as `predict`'s own steps written as torch — `raidar.rfdetr.predict_as_tensors`, the one mirror of `predict`,
+which the predictor also runs when a gradient is asked (§18). The lowering hands it the compiler's network and
+buffers. The steps: `interpolate(bilinear, antialias=False)` to the predictor's `input_size` (what `predict`'s
+`F.resize(antialias=False)` is; read at the trace, and the identity for a predictor that keeps the picture size,
+§14), `(x - means) / stds`, the network, then the library's own `PostProcess._select_topk` and
+`_gather_and_scale_boxes` on its outputs — called, never copied. The row-dropping cut becomes a mask over the fixed
+`num_select` rows: `keep = score > threshold & label < known`. The `any_class` score mode reuses the predictor's
+`_any_class_logits` and `_counted_slots` (§11). A `seg-*` model's `pred_masks` leave as the selected rows' logits at
+the head's own resolution (`mask_logits`), gathered as the library gathers them; the upsample to the picture and the
+cut at zero are the consumer's, so the program's output stays bounded.
+
+The network runs in its traceable form (`lowering.traceable`): the same `F.conv2d` the Function calls, bound on each
+block in place — identical under `no_grad`, which is how the predictor runs. The batch reaches the network as a
+`NestedTensor` built directly (`raidar.rfdetr.nested`: the pictures and an all-False mask, since the pictures are one
+size already).
+
+**Consequences.** A compiled program takes any batch size — any number of picture pieces — and keeps the picture
+size it was compiled at (§13). The lowering follows the library release by release only through the two private
+post-processing methods it calls; a rename there fails its tests, not a prediction. Nothing in the predictor changes
+for the compiler, and a gradient needs no compiler installed.
+
+**Example.**
+
+```python
+from raidar.lowering import traceable
+from raidar.rfdetr import nested
+
+network = traceable(network)                      # the segmentation head's depthwise convolutions as plain conv2d
+outputs = network(nested(pictures))               # [B, 3, H, W] in, no per-picture loop for a trace to count
+# the lowered program answers boxes [B, K, 4], scores [B, K], labels [B, K], keep [B, K] (and mask_logits)
+```
+
+**What you may change.** The outputs, appending. What must hold: the library's post-processing is called, never
+restated; one mirror of `predict` with its two callers; no per-picture loop in the traced path. Pins:
+`tests/test_lowering.py` (against the library's pieces on a stand-in network; against the predictor on a real
+checkpoint when `RAIDAR_RFDETR_CHECKPOINT` is set, a slow test),
+`::test_the_segmentation_head_s_depthwise_convolution_is_traced_as_a_plain_convolution`,
+`::test_the_batch_reaches_the_network_as_a_nested_tensor_built_without_a_per_image_loop`,
+`::test_a_predictor_that_keeps_the_picture_size_runs_the_network_on_the_picture_as_it_is`.
