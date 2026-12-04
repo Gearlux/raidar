@@ -389,15 +389,14 @@ Pins are in `tests/test_yolo_sink.py` unless named.
 
 ## Standing user rulings
 
-- `num_classes` unset is read off `checkpoint_path`'s head, and `checkpoint_strict` stays removed (2026-08-31).
-- `TorchVisionDetectionModel.label_indexing` is a setting; the label shift is never unconditional (2026-08-31).
+- `num_classes` unset is read off `checkpoint_path`'s head, and `checkpoint_strict` stays removed.
+- `TorchVisionDetectionModel.label_indexing` is a setting; the label shift is never unconditional.
 - RF-DETR's checkpoint shapes belong to `RFDETRModel`; matrainer's generic loader is never taught them, and a load
-  that matches nothing does not raise there (2026-09-27).
-- `YoloSink` records mixed picture scales in `facts`, never refuses them (2026-10-06).
-- A dataset is loaded into the annotation app through the source graph, not through a tool that adds files
-  (2026-10-16).
+  that matches nothing does not raise there.
+- `YoloSink` records mixed picture scales in `facts`, never refuses them.
+- A dataset is loaded into the annotation app through the source graph, not through a tool that adds files.
 - Each release raises every workspace floor, core and extras, to the newest release and runs the suite there; a
-  dependent's next release raises its `raidar>=` the same way (2026-11-26; aisland
+  dependent's next release raises its `raidar>=` the same way (aisland
   `tests/test_workspace_dependency_specs.py` checks each is satisfiable).
 
 ## Working on it
