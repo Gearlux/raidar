@@ -324,7 +324,7 @@ class RFDETRDetector(TorchRunner, ProgressReporting):
         # the per-step metric CURVES (its logger knobs ride `train_config`); the trackers carry
         # the run RECORD — git state, config, manifest, log file — AND the final scores.
         trackers = self._live_trackers()
-        manifest = log_run_context(trackers, runnable=self)
+        manifest = self._recorded_data(log_run_context(trackers, runnable=self))
         with ending_the_run(trackers, manifest):
             if self.data is not None:
                 self._fit_disk_mode()
@@ -344,6 +344,14 @@ class RFDETRDetector(TorchRunner, ProgressReporting):
         self._run_eval(run_test=True)
 
     # ---- tracking helpers ---------------------------------------------------- #
+    def _recorded_data(self, manifest: Any) -> Any:  # matrainer's RunManifest, or None for a run with no record
+        """``manifest`` with the dataset FOLDER of a disk-mode run recorded in it — ``data`` is a path, not a source,
+        so nothing in the config names it for matrainer's own walk. A stream-mode run's sources name themselves."""
+        if manifest is not None and self.data is not None:
+            folder = Path(str(self.data)).expanduser().resolve()
+            manifest.record_dataset(kind="file", name=str(folder), uri=folder.as_uri(), slot="data")
+        return manifest
+
     def _live_trackers(self) -> List[Tracker]:
         """Normalize and flow the wired trackers ONCE, writing the result back to the slot."""
         self.trackers = [flow(t) for t in as_tracker_list(self.trackers) or []]
@@ -526,7 +534,7 @@ class RFDETRDetector(TorchRunner, ProgressReporting):
         # record at all — no provenance, no scores, and a manifest left `running` for matrainer's
         # atexit hook to relabel `interrupted` on a run that succeeded.
         trackers = self._live_trackers()
-        manifest = log_run_context(trackers, runnable=self)
+        manifest = self._recorded_data(log_run_context(trackers, runnable=self))
         with ending_the_run(trackers, manifest):
             if self.data is not None:
                 self._eval_disk_mode(run_test)

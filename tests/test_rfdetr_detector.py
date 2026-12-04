@@ -53,6 +53,13 @@ def test_the_sidecar_is_matrainers_not_a_local_writer() -> None:
     assert "def _write_metrics_sidecar" not in source
 
 
+@pytest.fixture(autouse=True)
+def _runs_write_into_a_temporary_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A run keeps its record in its ``output_dir`` (``output``, relative, by default) even with no tracker wired:
+    here that is a folder of the test's own, never the repository's."""
+    monkeypatch.chdir(tmp_path)
+
+
 # ---------------------------------------------------------------------------
 # XOR input validation (per task)
 # ---------------------------------------------------------------------------
@@ -165,11 +172,12 @@ def test_fit_hands_matrainer_the_runnable_and_finishes_the_manifest(monkeypatch:
     `capture_log_file(..., status="success")` at the end — an unfinished manifest stays `running`
     and matrainer's atexit hook then labels a successful run `interrupted`."""
     seen: dict = {}
+    manifest = SimpleNamespace(record_dataset=lambda **entry: seen.update(dataset=entry))
     d = RFDETRDetector(data="/d")
     monkeypatch.setattr(d, "_fit_disk_mode", lambda: None)
     monkeypatch.setattr(
         "raidar.rfdetr_detector.log_run_context",
-        lambda trackers, runnable: seen.update(runnable=runnable) or "manifest",
+        lambda trackers, runnable: seen.update(runnable=runnable) or manifest,
     )
     monkeypatch.setattr(
         "matrainer.tracking.provenance.capture_log_file",
@@ -177,7 +185,8 @@ def test_fit_hands_matrainer_the_runnable_and_finishes_the_manifest(monkeypatch:
     )
     d.run()
     assert seen["runnable"] is d
-    assert seen["manifest"] == "manifest" and seen["status"] == "success"
+    assert seen["manifest"] is manifest and seen["status"] == "success"
+    assert seen["dataset"]["name"] == "/d" and seen["dataset"]["slot"] == "data"  # the folder it trained on
 
 
 # ---------------------------------------------------------------------------
@@ -608,3 +617,13 @@ def test_mps_low_watermark_is_handed_to_torch_before_the_task(monkeypatch: pytes
     detector = load("runnable: !class:raidar.rfdetr_detector.RFDETRDetector\n  mps_low_watermark: 0.5\n")["runnable"]
     detector.run()
     assert order == [("watermark", 0.5), ("task", "fit")]
+
+
+def test_a_disk_mode_run_records_the_folder_it_trains_on(tmp_path: Path) -> None:
+    from matrainer.tracking.manifest import RunManifest
+
+    manifest = RunManifest(run_dir=tmp_path / "run", handle_interrupts=False)
+    assert RFDETRDetector(data=str(tmp_path / "v1"))._recorded_data(manifest) is manifest
+    (entry,) = manifest.section("datasets")
+    assert (entry["kind"], entry["name"], entry["slot"]) == ("file", str((tmp_path / "v1").resolve()), "data")
+    assert RFDETRDetector(train_set=[])._recorded_data(None) is None  # no record, nothing to add

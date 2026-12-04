@@ -101,6 +101,20 @@ class TestReading:
         with pytest.raises(FileNotFoundError, match="val"):
             len(YoloSource(root=str(folder), split="val"))
 
+    def test_its_name_is_the_folder_and_the_split(self, folder: Path) -> None:
+        assert YoloSource(root=str(folder), split="val").dataset_uri == f"{folder.resolve().as_uri()}?split=val"
+        assert YoloSource().dataset_uri is None  # no folder named: nothing to name
+
+    def test_a_run_reading_it_records_the_folder(self, folder: Path) -> None:
+        from types import SimpleNamespace
+
+        from matrainer.tracking.provenance import configured_datasets
+        from recordstream import Stream
+
+        (entry,) = configured_datasets(SimpleNamespace(train_set=Stream(source=YoloSource(root=str(folder)))))
+        assert (entry["kind"], entry["name"]) == ("file", str(folder.resolve()))
+        assert (entry["split"], entry["slot"]) == ("train", "train_set")
+
     def test_construction_touches_no_disk(self) -> None:
         source = YoloSource(root="/nowhere/at/all")
         assert source.root == "/nowhere/at/all"

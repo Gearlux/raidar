@@ -107,6 +107,12 @@ class YoloSource:
         self.target_key = target_key
         self._resolved: Optional[Tuple[Path, Path, Path, List[Path], Dict[int, str], Dict[str, Dict[str, Any]]]] = None
 
+    @property
+    def dataset_uri(self) -> Optional[str]:
+        """``file://<folder>?split=<split>`` — what a run's record names the data it read by; ``None`` with no
+        folder."""
+        return f"{Path(self.root).expanduser().resolve().as_uri()}?split={self.split}" if self.root else None
+
     # -- the folder ----------------------------------------------------------------------------
 
     def _resolve(self) -> Tuple[Path, Path, Path, List[Path], Dict[int, str], Dict[str, Dict[str, Any]]]:

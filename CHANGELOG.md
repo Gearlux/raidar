@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **A run names the YOLO folder it read.** `YoloSource.dataset_uri` is `file://<folder>?split=<split>`, so a
+  run's manifest lists it; `RFDETRDetector` records its `data` folder there too in disk mode, and keeps its
+  manifest in `output_dir` when no tracker is wired.
 - **Evaluating a detector writes its tables beside the run** — `raidar.detection_evaluation.DetectionEvaluation`, a
   runnable, scores a stream whose last step predicts (`ModelPredict`) and writes `<run>/evaluation/<set>/`: COCO mAP,
   precision, recall and F1 at every confidence with the optimal one, per class correct, misclassified, missed and false
