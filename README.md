@@ -315,10 +315,9 @@ Seeded, two runs land identically **on cpu**. On mps they still differ — that 
 MPS backend rather than the config, so mps is the faster option and cpu is the reproducible one.
 
 **On a Mac, let torch give the GPU's memory back.** By default torch keeps the memory it has cached
-on Apple's GPU, which on a Mac is the machine's memory: a seg-nano smoke run (504 x 504, batch 1)
-held 11 GB on an 18 GB laptop, swapped, and its epoch took 8 min 42 s. With `mps_low_watermark: 0.5`
-torch releases its cache above half the GPU's working set: 9.1-9.5 GB and 2 min 45 s for the whole
-run (measured 2026-10-14). Set it in the config or on the command line:
+on Apple's GPU, which on a Mac is the machine's memory: a run that fills it makes the machine swap,
+and an epoch then takes several times as long. With `mps_low_watermark: 0.5` torch releases its
+cache above half the GPU's working set. Set it in the config or on the command line:
 
 ```yaml
 runnable: !class:raidar.RFDETRDetector
