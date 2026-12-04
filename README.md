@@ -174,7 +174,7 @@ huggingface: !scope:framework=huggingface
 The ops only shape the TARGET (0-indexed labels): images stay RAW — the checkpoint's own image
 processor does the resize / pad / normalize and the box conversion. `TrainingArguments` defaults
 are derived at run time as a FLOOR (`remove_unused_columns=False` included); a key your config
-pins wins. With `num_classes != 80` the pretrained class head is re-initialised
+pins wins. With a `num_classes` the checkpoint's head lacks, the pretrained class head is re-initialised
 (`ignore_mismatched_sizes=True`) while everything else stays pretrained.
 
 **Keeping the trained model.** The backend saves nothing by itself (its floor sets `save_strategy: "no"`): a
@@ -271,7 +271,7 @@ model: !lazy:raidar.fcos.keras_fcos.KerasFcos { input_shape: [256, 256, 3], seed
 # Disk mode — a COCO/YOLO/Roboflow dataset directory → RF-DETR's native loaders
 runnable: !class:raidar.RFDETRDetector
   data: /data/my_coco_dataset
-  dataset_file: roboflow
+  train_config: {dataset_file: roboflow}
   variant: small                   # nano | small | medium | large — or seg-nano | seg-small | seg-medium | seg-large | seg-xlarge
   epochs: 50
 ```
@@ -342,7 +342,7 @@ and a picture's labels are read with the picture — so a random step in the str
 The `RFDETRModel` wrapper (the lightning backend) offers the four detection variants: it builds box targets and no
 masks.
 
-### One picture size for any picture — `raidar.RandomCropDetection`
+### One picture size for any picture — `raidar.crop.RandomCropDetection`
 
 RF-DETR batches a seg model's masks only when every picture of a batch comes out of its own resize the same size;
 pictures of different shapes stop the run (`Sizes of tensors must match except in dimension 0`), and its own crop
@@ -675,8 +675,7 @@ the split (`dataset_uri`: `<folder>?split=val`).
 
 #### Loading a dataset in the annotation workspace
 
-raidar ships the source graph of the annotation workspace's `detection` type
-([annotaide](https://github.com/Gearlux/annotaide)): a `CocoOrYoloSource` whose settings are the whole of loading a
+raidar ships the source graph of the annotation workspace's `detection` type: a `CocoOrYoloSource` whose settings are the whole of loading a
 dataset. In a detection workspace, **tools ▾ → load a COCO or YOLO dataset…** opens those settings — the folder
 (with a folder browser, starting at `$DATA_ROOT`), the split and the labels — beside the records, and each setting
 you change is applied: the list shows the split's pictures with their boxes and the dataset's class names. The
@@ -742,7 +741,7 @@ backend shares, plus that engine's registered metrics:
 | Symbol | Role |
 |---|---|
 | `native_batch` | The ONE torch-contract adapter: reads a collated batch into the `(List[Tensor], per-image targets)` pair torchvision's forward takes. **Batching itself is recordstream's** — the loaders declare `collate_fn=collate_list` (the unstacked batch the native contract needs), and `batch_boxes` / `batch_metadata` read it back. Override `collate_fn` for a model wanting one stacked tensor. |
-| `DetectionOutput` / `DetectionPredictions` | Task-agnostic per-image prediction schema (re-exported from recordstream). |
+| `DetectionOutput` / `DetectionPredictions` | Task-agnostic per-image prediction schema (recordstream's: `recordstream.DetectionOutput`). |
 | the `torchmetrics.detection` family + `DetectionConfusionMatrix` | The engine's registered metrics (TP / FP / FN + precision / recall / F1 for the last). |
 
 `raidar.torchvision_detection` registers the torchvision zoo's builder **functions** separately —
