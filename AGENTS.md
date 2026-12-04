@@ -409,6 +409,5 @@ Pins are in `tests/test_yolo_sink.py` unless named.
   a change. Run the TF behaviour tests alone: `pytest tests/test_tensorflow_detector.py`.
 - **Two runs:** plain `pytest` is the fast one (`-m 'not slow'` in `addopts`), `pytest -m slow` the slow one. The
   lowering is held to a real checkpoint only when `RAIDAR_RFDETR_CHECKPOINT` names one (slow).
-- **A new constructor param on `LightningDetector` or `RFDETRModel` stales navigaitor's
-  `examples/detection_train.yaml`:** run `python -m navigaitor.scripts.regen_examples` in the same change
-  (navigaitor `tests/test_examples_are_fresh.py`).
+- **A new constructor param on `LightningDetector` or `RFDETRModel` stales a consumer's generated detection
+  example:** regenerate it in the same change.
