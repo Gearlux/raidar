@@ -44,6 +44,9 @@ All notable changes to this project are documented here. The format follows
 - `HuggingFaceDetectionModel` called with one list of pictures answers each picture's detections (see Added); it
   used to hand the list to the transformers model, which refused it. A call with the model's inputs by name is
   unchanged.
+- **`YoloSink` says by its type that it writes a dataset**: it is a recordstream `DatasetStorage`
+  (`recordstream.storage.base`), so a program offering the sinks that write a dataset finds it. raidar requires
+  recordstream 0.1.0a5 (was `>=0.1.0a4`), in the core and in every extra.
 
 ### Added
 - **A Hub training's saved model predicts** — the huggingface backend hands its `Trainer` the checkpoint's image

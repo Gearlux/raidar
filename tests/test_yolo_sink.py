@@ -23,6 +23,7 @@ from recordstream import Boxes
 from recordstream import Image as SFImage
 from recordstream import Record, item_data
 from recordstream.core import Stream
+from recordstream.storage.base import DatasetStorage
 
 from raidar.yolo_sink import POLYGONS, YoloSink, _bridged_ring, _jsonable_metadata, _to_uint8_hwc, _yolo_lines
 
@@ -970,3 +971,8 @@ def test_an_append_continues_after_the_last_split_named_picture(tmp_path: Path) 
     _convert(_train_stream(), out, mode="append", split_in_name=True)
     names = sorted(p.name for p in (out / "images" / "train").iterdir())
     assert names == [f"train_{i:06d}.png" for i in range(4)]
+
+
+def test_the_sink_says_by_its_type_that_it_writes_a_dataset() -> None:
+    """Every record it is given lands in the split's folder, which ``YoloSource`` reads back as a dataset."""
+    assert issubclass(YoloSink, DatasetStorage)

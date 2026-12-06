@@ -107,7 +107,7 @@ from confluid import configurable
 from loggair import get_logger
 from PIL import Image
 from recordstream import Boxes, Label, Record, item_data
-from recordstream.storage.base import Storage
+from recordstream.storage.base import DatasetStorage
 
 logger = get_logger(__name__)
 
@@ -476,7 +476,7 @@ def _size_text(size: float) -> str:
 
 # category="sink": listed among the sinks of a graph editor's catalogue, and wired into DatasetProcessor.sink.
 @configurable(category="sink")
-class YoloSink(Storage):
+class YoloSink(DatasetStorage):
     """DataSink that materialises one split of a detection Stream to a YOLO dataset dir.
 
     Wired as the ``sink:`` of a ``recordstream.processing.DatasetProcessor`` and run
