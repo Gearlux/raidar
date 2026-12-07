@@ -387,6 +387,20 @@ where a piece edge meets a box edge is tried, on both axes. The boxes outside th
 Without the cut, a folder of pictures of several heights read by RF-DETR's shape-keeping resize stops on the masks'
 sizes, and a 504 x 3000 picture reaches the model 224 px wide.
 
+**Mirror a picture with its boxes — `raidar.flip.FlipDetection`.** It mirrors the picture, the boxes and the mask
+outlines together: `direction` is `horizontal` (left to right, the default), `vertical` (top to bottom) or `both`
+(half a turn). It flips every record it is given, so a share of the records is `RandomApply` around it:
+
+```yaml
+ops:
+  - !class:recordstream.ops.random_apply.RandomApply
+    probability: 0.5
+    op: !class:raidar.flip.FlipDetection {direction: horizontal}
+```
+
+A box `[2, 3, 10, 9]` in a picture 30 px wide becomes `[20, 3, 28, 9]`. A record without `target` has its picture
+flipped alone. Mind what the picture shows: a left-right flip of a spectrogram swaps its frequency axis.
+
 **Validate on every piece — `raidar.crop.PieceSource`.** The middle piece of a picture much larger than the piece is a
 small sample of it: on pictures 19 530 px wide cut to 819 px pieces, the middle pieces held 262 of 5 124 validation
 boxes, and one class's AP stood on a single box. `PieceSource` makes the same cut at every place of every picture,

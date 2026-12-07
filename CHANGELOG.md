@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **`raidar.flip.FlipDetection`** mirrors a picture with its boxes and mask outlines: `direction` is
+  `horizontal` (left to right), `vertical` (top to bottom) or `both` (half a turn). It flips every record it is
+  given; wrap it in `RandomApply` to flip a share. It says it is an augmentation (`role="augment"`), so a host
+  that lists the ops of a role offers it as one (`README.md`).
 - **`RandomCropDetection` says it is an augmentation**: `@configurable(category="op", role="augment")`, so a
   host that lists the ops of a role offers it as one. How it runs is unchanged.
 - **A run names the YOLO folder it read.** `YoloSource.dataset_uri` is `file://<folder>?split=<split>`, so a

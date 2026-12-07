@@ -38,6 +38,7 @@ Each runnable `raidar/<backend>_detector.py` is task hooks (here) + a matrainer 
 | `_keras.py`, `_tensorflow.py` | the one door to keras / tensorflow |
 | `yolo_sink.py`, `yolo_source.py`, `coco_source.py`, `coco_or_yolo_source.py` | the dataset folder writer and its readers |
 | `crop.py`, `relabel.py` | `RandomCropDetection`, `PieceSource`; `RelabelLabels` |
+| `flip.py` | `FlipDetection` |
 | `detection_evaluation.py` | `DetectionEvaluation`: a detector scored on one set, its tables in `<run>/evaluation/<set>/` |
 | `graphs/*.model.yaml` | the flow graphs a model package is written from (package data) |
 | `annotation/` | the annotation workspace's `detection` source graph (entry point `annotaide.templates`) |
@@ -146,6 +147,10 @@ Pins are in `tests/test_rfdetr_detector.py` unless named.
   an instance RNG (pickled into every worker it would repeat); `densest` is searched exactly where a piece edge
   meets a box edge, never on a sliding grid. Never move the cut into RF-DETR's `aug_config` (§12;
   `tests/test_crop.py`).
+- **`FlipDetection` moves the picture, the boxes and the mask outlines TOGETHER, and always flips:** the boxes go
+  through `recordstream.frames.map_boxes` with the mirror's `FrameMap`, the outlines through `map_points` — never
+  arithmetic of its own; labels, classes and per-box columns stay as they were. It has no share of its own: a
+  share is `RandomApply` around it, never a `p` argument (`tests/test_flip.py`).
 - **`PieceSource` is a validation set of EVERY piece of every picture:** side by side, never overlapping, each piece
   `RandomCropDetection.cut_at` at its place — never a second cut. It is a SOURCE, indexable with a length, and never
   merges finds across pieces (§17; `tests/test_crop.py`).
