@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **`RandomCropDetection` says it is an augmentation**: `@configurable(category="op", role="augment")`, so a
+  host that lists the ops of a role offers it as one. How it runs is unchanged.
 - **A run names the YOLO folder it read.** `YoloSource.dataset_uri` is `file://<folder>?split=<split>`, so a
   run's manifest lists it; `RFDETRDetector` records its `data` folder there too in disk mode, and keeps its
   manifest in `output_dir` when no tracker is wired.

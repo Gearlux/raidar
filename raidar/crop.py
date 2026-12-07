@@ -82,7 +82,7 @@ def _area(ring: Ring) -> float:
     return float(abs(np.dot(xs, np.roll(ys, 1)) - np.dot(ys, np.roll(xs, 1))) / 2)
 
 
-@configurable(category="op", group="detection")
+@configurable(category="op", group="detection", role="augment")
 class RandomCropDetection(Transform):
     """Cut a picture to a ``height`` x ``width`` piece with its boxes and mask outlines (module docstring).
 
