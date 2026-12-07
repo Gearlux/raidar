@@ -21,6 +21,7 @@ from recordstream import Boxes
 from recordstream import Image as SFImage
 from recordstream import Record
 from recordstream.ops.contract import GraphContract
+from recordstream.record_id import record_ids
 
 from raidar.annotation import SOURCE_GRAPH, TOOLS_WORDS, templates
 from raidar.coco_or_yolo_source import CocoOrYoloSource
@@ -114,8 +115,8 @@ class TestInTheAnnotationWorkspace:
         assert report["status"] == "applied", report
         assert report["message"] == "detection source: 2 recording(s), 2 class(es)"
         ids = [row["id"] for row in workspace.listing(limit=10)["recordings"]]
-        assert ids == ["d-val#0", "d-val#1"]
-        (overlay,) = workspace.box_overlays("d-val#0")
+        assert ids == list(record_ids(CocoOrYoloSource(folder=str(folder), split="val")))
+        (overlay,) = workspace.box_overlays(ids[0])
         assert overlay["key"] == "target" and [box["name"] for box in overlay["boxes"]] == ["LTE"]
 
     def test_CON_a_folder_holding_no_dataset_is_reported_and_lists_nothing(
