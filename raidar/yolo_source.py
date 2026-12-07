@@ -76,6 +76,10 @@ class YoloSource:
     ``yolo_source`` — the folder, the split and the picture's path. Indexable, so
     ``ConcatSource`` / ``DatasetSplit`` / ``RangeSource`` wrap it. Construction touches no disk.
 
+    A picture's label file says a person looked at it: with lines, its boxes; EMPTY, nothing is
+    there — a target of no boxes. A picture WITHOUT a label file is not labelled yet and its record
+    carries no target at all, so the two are never mistaken for each other.
+
     A YOLO-seg line (a polygon) is read as the instance's mask: its box is the polygon's bounding
     box and ``target.extras["polygons"]`` (:data:`~raidar.yolo_sink.POLYGONS`, the contract the sink
     documents) holds, per instance, ``[ring]`` — the one ring the line carries, ``[[x, y], ...]`` in
@@ -196,7 +200,8 @@ class YoloSource:
         labels: List[int] = []
         polygons: List[List[List[List[float]]]] = []
         label_path = labels_dir / f"{path.stem}.txt"
-        if label_path.is_file():
+        labelled = label_path.is_file()  # an empty file: looked at, nothing there; none: not labelled yet
+        if labelled:
             for line in label_path.read_text().splitlines():
                 parsed = _parse_label_line(line, width, height)
                 if parsed is None:
@@ -217,13 +222,14 @@ class YoloSource:
                 {k: v for k, v in row["source_metadata"].items() if k not in (self.image_key, self.target_key)}
             )
         record[self.image_key] = Image(pixels, layout="HWC")
-        record[self.target_key] = Boxes(
-            boxes=np.asarray(boxes, dtype=np.float32).reshape(-1, 4),
-            labels=np.asarray(labels, dtype=np.int64),
-            canvas=(height, width),
-            extras={POLYGONS: polygons} if any(polygons) else {},
-            classes=self._vocabulary(),
-        )
+        if labelled:
+            record[self.target_key] = Boxes(
+                boxes=np.asarray(boxes, dtype=np.float32).reshape(-1, 4),
+                labels=np.asarray(labels, dtype=np.int64),
+                canvas=(height, width),
+                extras={POLYGONS: polygons} if any(polygons) else {},
+                classes=self._vocabulary(),
+            )
         record["yolo_source"] = {"root": str(root), "split": self.split, "image": rel}
         return record
 

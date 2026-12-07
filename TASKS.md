@@ -11,6 +11,21 @@ git history is the record.
   cache). Done: the cause is named with a measurement, and either a fix or a README note states the batch size an
   18 GB machine can train at.
 
+- [ ] **What a training does with a picture not labelled yet is not decided** @medium @design — a `YoloSource`
+  record without a label file carries no `target` (architecture §22), and each training path meets it differently:
+  `stream_rfdetr_dataset._labels_of` reads it as no boxes, so the picture trains as a NEGATIVE;
+  `huggingface_detector._record_target` raises a bare `KeyError`; `FcosTargets` refuses the record; Ultralytics and
+  RF-DETR's disk mode read the folder themselves and take a picture without a label file for background. Missing:
+  the user's decision — refuse by name, skip, or train as background — and one behaviour on every path. Until then
+  a training config keeps the labelled records with `FilterSource {key: target, drop_missing: true}`. Done: the
+  decision is a rule in `AGENTS.md` with a test per path.
+
+- [ ] **A COCO file cannot say "not labelled"** @small @design — `CocoSource` gives every image a `target`, of no
+  boxes when no annotation names it, so in a COCO folder "looked at, nothing there" and "not labelled yet" read the
+  same, and `YoloSink`'s COCO sidecar lists a not-labelled picture as an image with no annotations. Missing: a
+  spelling for it in the COCO file that other tools still read. Done: a COCO folder round-trips the three kinds of
+  picture as a YOLO folder does, or the README says a COCO folder cannot hold the difference.
+
 - [ ] **`test_every_flowed_slot_is_declared_lazy` checks nothing for most runnables** @small @tests —
   `tests/test_lazy_slots.py::_slots_flowed_at_runtime` reads `flow(self.<slot>` from the concrete class's own module
   only, and the flows are in `raidar/detection_base.py`, `raidar/detection_keras.py` and matrainer's bases, so the

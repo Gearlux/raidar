@@ -67,7 +67,8 @@ Each is a record of `docs/architecture.md`, by number.
 - RF-DETR pictures: §12 a picture is cut to one piece before the resize · §14 a picture at its own size · §17 a
   validation set of every piece is a source.
 - Dataset folders: §9 one bridged ring per instance, one label form per split · §15 a folder read whichever way it is
-  labelled · §16 relabelling starts from the kept original.
+  labelled · §16 relabelling starts from the kept original · §22 a label file is the mark that a picture was looked
+  at.
 - Evaluation: §21 an evaluation scores what a stream predicted and writes its tables beside the run.
 
 ## Rules
@@ -344,6 +345,15 @@ Pins are in `tests/test_yolo_sink.py` unless named.
 - **`YoloSource` is the sink's mirror and reads both layouts;** class ids are remapped by NAME to the vocabulary
   given and an unknown name is refused, never renumbered; construction touches no disk. Merging folders is readers +
   `ConcatSource` + the sink in `append` (`examples/merge_yolo.yaml`; `tests/test_yolo_source.py`).
+- **A label file is the mark that a picture was looked at:** with lines it reads as the picture's boxes, EMPTY as a
+  `target` of no boxes (looked at, nothing there), and a picture WITHOUT one carries no `target` entry at all (not
+  labelled yet). The sink writes the same three: a record without `target` is its picture alone, no label file and
+  no `label` in its `metadata.jsonl` row. Never give a picture without a label file an empty `target`, never write
+  an empty label file for a record without one, and never a type of its own for "nothing here". The annotation
+  source graph declares `target` in `optional_records` (§22;
+  `::test_a_record_without_a_target_writes_its_picture_and_no_label_file`,
+  `tests/test_yolo_source.py::TestAPictureNotLabelled`,
+  `tests/test_annotation_source.py::test_a_picture_not_labelled_yet_is_delivered_without_a_target`).
 - **`CocoSource` numbers labels by the categories' ORDER sorted by id, never by the ids;** two candidate files are
   refused, naming both. Every reader DECLARES `class_names` (§15; `tests/test_coco_source.py`,
   `tests/test_yolo_source.py::TestTheVocabulary`).
@@ -397,6 +407,8 @@ Pins are in `tests/test_yolo_sink.py` unless named.
   that matches nothing does not raise there.
 - `YoloSink` records mixed picture scales in `facts`, never refuses them.
 - A dataset is loaded into the annotation app through the source graph, not through a tool that adds files.
+- A picture a person looked at and found nothing in is marked by an EMPTY set (an empty label file, a `target` of no
+  boxes); a picture not labelled yet carries no `target`. There is no `NullAnnotation` type.
 - Each release raises every workspace floor, core and extras, to the newest release and runs the suite there; a
   dependent's next release raises its `raidar>=` the same way (aisland
   `tests/test_workspace_dependency_specs.py` checks each is satisfiable).

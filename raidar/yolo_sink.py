@@ -687,8 +687,11 @@ class YoloSink(DatasetStorage):
         while len(self._writing) > 2 * int(self.image_threads):  # a bounded number of pictures held at once
             self._writing.popleft().result()
 
-        lines = _yolo_lines(target, h, w, polygons)
-        (self._labels_dir / f"{stem}.txt").write_text("\n".join(lines))
+        # A record carrying no target is not labelled yet and gets NO label file: an empty one says a person
+        # looked and found nothing (a target of no boxes), and the reader tells the two apart by the file.
+        labelled = self.target_key in record
+        if labelled:
+            (self._labels_dir / f"{stem}.txt").write_text("\n".join(_yolo_lines(target, h, w, polygons)))
 
         if self.write_coco:
             self._coco_images.append({"id": idx, "file_name": image_filename, "height": h, "width": w})
@@ -705,7 +708,7 @@ class YoloSink(DatasetStorage):
                     "index": idx,
                     "split": self.split,
                     "image": f"{self._images_rel()}/{image_filename}",
-                    "label": f"{self._labels_rel()}/{stem}.txt",
+                    **({"label": f"{self._labels_rel()}/{stem}.txt"} if labelled else {}),
                     "source_metadata": source_metadata,
                 }
             )

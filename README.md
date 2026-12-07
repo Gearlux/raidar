@@ -605,7 +605,28 @@ polygon line is read as the instance's mask: its box is the ring's bounding box 
 `target.extras["polygons"]` holds `[ring]` for it (the one bridged ring, in pixels) and `[]` for an
 instance read from a box line; a record with no polygon line has no `polygons` entry. So the masks
 survive a merge. Indexable, so `ConcatSource` / `DatasetSplit` / `RangeSource` wrap it — which is
-how two folders merge, `examples/merge_yolo.yaml`:
+how two folders merge, `examples/merge_yolo.yaml`.
+
+A picture's label file says a person looked at it, so a folder being annotated tells its three kinds of picture
+apart, and the sink writes them the same way:
+
+| `labels/<split>/` | the record read | what it means |
+|---|---|---|
+| `000007.txt`, two lines | `target`: 2 boxes | labelled |
+| `000008.txt`, empty | `target`: 0 boxes | looked at, nothing there |
+| no `000009.txt` | no `target` entry | not labelled yet |
+
+A record without `target` is written as its picture alone: no label file, and no `label` in its `metadata.jsonl`
+row. To read only the pictures a person looked at, keep the records that carry the entry:
+
+```yaml
+looked_at: !class:recordstream.sources.filter.FilterSource
+  source: !class:raidar.YoloSource {root: ./runs/pictures, split: train}
+  key: target
+  drop_missing: true
+```
+
+The merge of two folders:
 
 ```yaml
 source: !class:recordstream.sources.concat.ConcatSource
@@ -678,8 +699,9 @@ the split (`dataset_uri`: `<folder>?split=val`).
 raidar ships the source graph of the annotation workspace's `detection` type: a `CocoOrYoloSource` whose settings are the whole of loading a
 dataset. In a detection workspace, **tools ▾ → load a COCO or YOLO dataset…** opens those settings — the folder
 (with a folder browser, starting at `$DATA_ROOT`), the split and the labels — beside the records, and each setting
-you change is applied: the list shows the split's pictures with their boxes and the dataset's class names. The
-settings land in the workspace's `source.settings.yaml`:
+you change is applied: the list shows the split's pictures with their boxes and the dataset's class names — a
+picture without a label file too, without boxes: it is the one still to annotate. The settings land in the
+workspace's `source.settings.yaml`:
 
 ```yaml
 dataset.folder: $DATA_ROOT/signal_detection/pictures/d

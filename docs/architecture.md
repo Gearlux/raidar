@@ -1073,3 +1073,50 @@ record; 5 s in all.
 **What you may change.** The files' columns grow by appending; a new table is a new file named in `summary.yaml`'s
 `files`. What must hold: the stream predicts, the folder is written whole, the mAP stays torchmetrics' — pins in
 `tests/test_detection_evaluation.py`.
+
+---
+
+## 22. A label file is the mark that a picture was looked at
+
+**Context.** A folder being annotated holds three kinds of picture: one with boxes, one a person looked at and
+found nothing in, and one nobody looked at yet. `YoloSource` read the last two alike — a `target` of no boxes —
+because it built the entry for every picture, label file or not, and `YoloSink` wrote an empty label file for a
+record that carried no `target`. So a count of what is left to annotate, and a filter on it, had nothing to go by,
+and a round trip through the sink turned every picture not labelled into one found empty. A type of its own for
+"nothing here" was weighed and refused: an empty set already says it, in the YOLO format too, where an empty label
+file is how a picture of background is written.
+
+**Decision.** The entry being there is the mark, and the label file is how the folder spells it.
+
+- `YoloSource`: a label file with lines is the picture's boxes; an EMPTY label file is a `target` of no boxes; a
+  picture WITHOUT a label file gives a record with no `target` entry.
+- `YoloSink`: a record with boxes writes its lines; a record whose `target` holds no boxes writes an empty label
+  file; a record without `target` writes its picture alone — no label file, and no `label` in its `metadata.jsonl`
+  row.
+- The annotation source graph (`raidar/annotation/coco_or_yolo_dataset_source.yaml`) requires only the picture and
+  declares `optional_records: {target: Boxes}`.
+
+**Consequences.** A reader counts and filters the pictures still to label with what recordstream already has: a
+record without the entry is left out of a count over that entry, and `FilterSource {key: target, drop_missing:
+true}` keeps the ones a person looked at. A graph contract that REQUIRES `target` on every record refuses such a
+folder at the first picture without a label file (`record #3 has no entry 'target' (expected Boxes)`), which is
+why the annotation graph declares the entry optional: the picture not labelled yet is the one a person opens it
+for. The COCO sidecar the sink writes still lists every picture, with no annotation for one found empty and for
+one not labelled alike: a COCO file has no spelling for the difference, and `CocoSource` gives every image a
+`target`. `DetectionEvaluation` refuses a record without its truth by name (`record 7 has no 'target'`), so a set
+with a picture not labelled is never scored as if that picture held nothing. What a training does with a record
+without `target` is not decided here (`TASKS.md`).
+
+**Example.** One split, three pictures, read by `YoloSource` and written back by `YoloSink`:
+
+| `labels/<split>/` | the record read | written back |
+|---|---|---|
+| `000000.txt`, one line | `target`: 1 box | `000000.txt`, one line |
+| `000001.txt`, empty | `target`: 0 boxes | `000001.txt`, empty |
+| no `000002.txt` | no `target` entry | the picture, and no `000002.txt` |
+
+**What you may change.** How a reader of another format spells the three kinds. What must hold: a picture without
+a label file never reads as an empty `target`, a record without `target` never writes a label file, and "nothing
+here" stays an empty set, never a type — pins `tests/test_yolo_source.py::TestAPictureNotLabelled`,
+`tests/test_yolo_sink.py::test_a_record_without_a_target_writes_its_picture_and_no_label_file`,
+`tests/test_annotation_source.py::test_a_picture_not_labelled_yet_is_delivered_without_a_target`.

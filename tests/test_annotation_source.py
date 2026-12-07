@@ -72,6 +72,16 @@ class TestTheShippedGraph:
         record = next(iter(document["stream"]))
         assert isinstance(record["input"], SFImage) and record["target"].classes == ["5GNR", "LTE"]
 
+    def test_a_picture_not_labelled_yet_is_delivered_without_a_target(self, tmp_path: Path) -> None:
+        """The record a person opens to annotate: no label file, so no ``target`` — the contract lets it through."""
+        document: Any = load(SOURCE_GRAPH.read_text())
+        folder = _dataset(tmp_path / "d", count=3)
+        (folder / "val" / "labels" / "000001.txt").write_text("")  # looked at: nothing there
+        (folder / "val" / "labels" / "000002.txt").unlink()  # not labelled yet
+        document["dataset"].folder, document["dataset"].split = str(folder), "val"
+        records = list(document["contract"].stream())
+        assert [len(record["target"].boxes) if "target" in record else None for record in records] == [1, 0, None]
+
     def test_CON_left_at_data_root_it_is_refused_naming_the_folder(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

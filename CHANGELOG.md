@@ -28,6 +28,15 @@ All notable changes to this project are documented here. The format follows
   `weights` with `train_config.resume` (which carries a run on) is refused.
 
 ### Changed
+- **A picture without a label file is not labelled, and reads without a `target`.** `YoloSource` gave such a
+  picture a `target` of no boxes, the same as a picture whose label file is empty, so "nobody looked yet" and
+  "looked, nothing there" could not be told apart. Now a label file is the mark: with lines it is the picture's
+  boxes, empty it is a `target` of no boxes, and without one the record carries no `target` entry. `YoloSink`
+  writes the same three: a record without `target` is its picture alone — no label file, no `label` in its
+  `metadata.jsonl` row — where it wrote an empty label file before. The annotation source graph declares
+  `optional_records: {target: Boxes}`, so a folder being annotated lists its pictures not labelled yet. A reader
+  that needs a `target` on every record keeps the labelled ones with recordstream's
+  `FilterSource {key: target, drop_missing: true}`.
 - **The torchvision detector package cuts by score in a step of its own** — `raidar/graphs/torchvision_detector.model.yaml`
   ends in a `cut` step (`recordstream.ops.predict.CutScores`, threshold 0.5) and its detector answers every box.
   The cut is set with `flow.cut.op.threshold` (it was `flow.detect.op.model.score_threshold`). The prediction

@@ -125,6 +125,20 @@ def test_empty_target_writes_empty_label_file(tmp_path: Path) -> None:
     assert label.exists() and label.read_text() == ""
 
 
+def test_a_record_without_a_target_writes_its_picture_and_no_label_file(tmp_path: Path) -> None:
+    """Not labelled yet is no label file — an empty one would say a person looked and found nothing."""
+    out = tmp_path / "out"
+    unlabelled = _make_record()
+    del unlabelled["target"]
+    _convert(Stream(source=[unlabelled, _make_record()]), out, class_names={1: "drone-signal"})
+    assert (out / "images" / "train" / "000000.png").is_file()
+    assert not (out / "labels" / "train" / "000000.txt").exists()
+    assert (out / "labels" / "train" / "000001.txt").read_text() == ""
+    rows = [json.loads(line) for line in (out / "metadata.jsonl").read_text().splitlines()]
+    assert "label" not in rows[0] and rows[0]["image"] == "images/train/000000.png"
+    assert rows[1]["label"] == "labels/train/000001.txt"
+
+
 def test_image_pixel_dims_match_input(tmp_path: Path) -> None:
     out = tmp_path / "out"
     _convert(Stream(source=[_make_record(height=128, width=256, boxes_xyxy=[[0, 0, 64, 64]], labels=[1])]), out)

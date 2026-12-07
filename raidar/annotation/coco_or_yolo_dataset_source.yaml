@@ -28,7 +28,8 @@ stream:
 contract: !class:recordstream.ops.contract.GraphContract
   name: detection source
   outputs: {stream: Stream, classes: "List[str]"}
-  records: {input: Image, target: Boxes}
+  records: {input: Image}
+  optional_records: {target: Boxes}   # a picture without a label file is not labelled yet: it carries none
   delivered:
     stream: !ref:stream
     classes: !ref:dataset

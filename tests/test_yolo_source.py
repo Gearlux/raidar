@@ -124,6 +124,43 @@ class TestReading:
             len(YoloSource())
 
 
+class TestAPictureNotLabelled:
+    """A picture's label file says a person looked at it: with lines, its boxes; empty, nothing is there. A picture
+    without one is not labelled yet, and its record carries no target at all."""
+
+    @pytest.fixture()
+    def three(self, tmp_path: Path) -> Path:
+        out = tmp_path / "three"
+        records = [_record([[8.0, 16.0, 40.0, 48.0]], [0], pack="P1"), _record([], [], pack="P2"), _record([], [])]
+        _write(out, records, class_names={0: "signal"})
+        (out / "train" / "labels" / "000002.txt").unlink()
+        return out
+
+    def test_a_label_file_with_lines_is_its_boxes(self, three: Path) -> None:
+        assert np.asarray(YoloSource(root=str(three))[0]["target"].boxes).shape == (1, 4)
+
+    def test_an_empty_label_file_is_a_target_of_no_boxes(self, three: Path) -> None:
+        target = YoloSource(root=str(three))[1]["target"]
+        assert isinstance(target, Boxes) and np.asarray(target.boxes).shape == (0, 4)
+        assert target.classes == ["signal"] and target.canvas == (64, 96)
+
+    def test_a_picture_without_a_label_file_carries_no_target(self, three: Path) -> None:
+        record = YoloSource(root=str(three))[2]
+        assert "target" not in record
+        assert np.asarray(record["image"]).shape == (64, 96, 3)
+        assert record["yolo_source"]["image"] == "train/images/000002.png"
+
+    def test_the_three_survive_sink_source_sink(self, three: Path, tmp_path: Path) -> None:
+        again = tmp_path / "again"
+        _write(again, YoloSource(root=str(three)), class_names={0: "signal"})
+        labels = again / "train" / "labels"
+        assert sorted(path.name for path in labels.iterdir()) == ["000000.txt", "000001.txt"]
+        assert (labels / "000001.txt").read_text() == ""
+        read = [len(record["target"].boxes) if "target" in record else None for record in YoloSource(root=str(again))]
+        assert read == [1, 0, None]
+        assert len(list((again / "train" / "images").iterdir())) == 3
+
+
 class TestTheVocabulary:
     def test_ids_are_remapped_by_name(self, folder: Path) -> None:
         source = YoloSource(root=str(folder), classes={0: "ignore", 1: "signal", 2: "other"})
