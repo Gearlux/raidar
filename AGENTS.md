@@ -322,7 +322,8 @@ Pins are in `tests/test_lightning_trainer.py` unless named.
 Pins are in `tests/test_yolo_sink.py` unless named.
 
 - **`YoloSink` is a recordstream `DatasetStorage`:** what a sink writes is its type, and it writes every record into
-  a folder `YoloSource` reads back (`::test_the_sink_says_by_its_type_that_it_writes_a_dataset`).
+  a folder `YoloSource` reads back (`::test_the_sink_says_by_its_type_that_it_writes_a_dataset`). It names its
+  reader for a host: `read_by` is `raidar.coco_or_yolo_source.CocoOrYoloSource`, which reads either layout.
 - **`YoloSink.layout` is the only difference between the Ultralytics folder (`images/<split>`) and RF-DETR's**
   (`<split>/images`, the COCO sidecar at `<split>/_annotations.coco.json`); the default stays `ultralytics`. Keep
   the `rfdetr` layout while raidar allows an RF-DETR under 1.11.2, the first that reads the default one

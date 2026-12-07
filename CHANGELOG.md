@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **`YoloSink` says what reads its folder back:** `YoloSink.read_by` is
+  `raidar.coco_or_yolo_source.CocoOrYoloSource` (recordstream's `DatasetStorage.read_by`), so a host handed a
+  folder it wrote knows how to read it without asking.
 - **`raidar.flip.FlipDetection`** mirrors a picture with its boxes and mask outlines: `direction` is
   `horizontal` (left to right), `vertical` (top to bottom) or `both` (half a turn). It flips every record it is
   given; wrap it in `RandomApply` to flip a share. It says it is an augmentation (`role="augment"`), so a host

@@ -990,3 +990,4 @@ def test_an_append_continues_after_the_last_split_named_picture(tmp_path: Path) 
 def test_the_sink_says_by_its_type_that_it_writes_a_dataset() -> None:
     """Every record it is given lands in the split's folder, which ``YoloSource`` reads back as a dataset."""
     assert issubclass(YoloSink, DatasetStorage)
+    assert YoloSink.read_by == "raidar.coco_or_yolo_source.CocoOrYoloSource"  # what reads its folder back

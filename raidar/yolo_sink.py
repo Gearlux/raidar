@@ -521,6 +521,9 @@ class YoloSink(DatasetStorage):
         image_threads: How many threads encode and write the pictures (default 4); the files are the same at any count.
     """
 
+    #: What reads a folder this sink wrote back (``DatasetStorage.read_by``).
+    read_by = "raidar.coco_or_yolo_source.CocoOrYoloSource"
+
     def __init__(
         self,
         output_dir: str = "./ultralytics_dataset",
