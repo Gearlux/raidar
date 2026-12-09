@@ -343,7 +343,7 @@ class DetectionEvaluation:
             out — the truth's for a predicted box that carries none — and an id no one names is its number.
         iou_threshold: How much a predicted box overlaps a truth box to find it, for the outcomes and the curves.
         max_detections: COCO's cap: the best-scoring boxes of a class on one record its mAP counts.
-        recall_by: A value each truth box carries in its ``Boxes.extras`` (``region_snr_db``): the recall is also
+        recall_by: A value each truth box carries in its ``Boxes.extras`` (``snr_db``): the recall is also
             written per band of it (``recall_by.csv``). Blank writes no such table.
         recall_edges: The edges of the bands, rising (``[0, 5, 10]``: under 0, 0 to 5, 5 to 10, 10 and over); empty
             cuts the truth boxes' values into five bands of as many boxes each.
