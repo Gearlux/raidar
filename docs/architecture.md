@@ -424,7 +424,7 @@ matches instances to predictions would change with it. Only COCO would leave the
 **Example.**
 
 ```python
-from raidar import POLYGONS
+from recordstream.items import POLYGONS
 from recordstream import Boxes
 
 target = Boxes(
@@ -563,7 +563,7 @@ picture (1 008 rows to 564); with `square_resize_div_64: false` its zoom-crop st
 
 **Decision.**
 
-- `raidar.crop.RandomCropDetection` cuts each picture to one `height` x `width` piece in its OWN pixels, in the
+- `recordstream.ops.crop.RandomCropDetection` cuts each picture to one `height` x `width` piece in its OWN pixels, in the
   stream, so RF-DETR only ever sees squares and keeps its defaults (square resize, zoom-crop, flip).
 - The cut moves and clips the boxes (a box under `min_size_px` is dropped), clips the outlines exactly
   (Sutherland–Hodgman against the piece) and pads a smaller picture with its median, never stretching it.
@@ -588,7 +588,7 @@ need no cut: they train with the zoom-crop off (§13), or at their own size (§1
 
 ```python
 import random
-from raidar.crop import RandomCropDetection
+from recordstream.ops.crop import RandomCropDetection
 
 crop = RandomCropDetection(height=504, width=504, placement="random")
 random.seed(0)
@@ -599,7 +599,7 @@ piece["image"].data.shape     # (504, 504, 3); piece["target"].canvas == (504, 5
 **What you may change.** The placements (a new one is a `Placement` value with its test), `min_size_px`, the pad
 value with a measurement. Not: a crop moved into RF-DETR's `aug_config`, a stream that caches labels apart from
 the picture it read, a picture stretched to the piece, an instance RNG for `random` (pickled into every worker, it
-would repeat). Pins: `tests/test_crop.py`, `tests/test_stream_rfdetr_dataset.py`.
+would repeat). Pins: recordstream's `tests/test_crop.py`, `tests/test_stream_rfdetr_dataset.py`.
 
 ## 13. The checkpoint says how its pictures were resized; the stream passes the zoom-crop switch
 
@@ -782,7 +782,7 @@ pictures much larger than the piece the middle one is a small, fixed sample: ver
 missed the middle stretch read AP 0 on its one box while the model found 92 % of its boxes over the whole windows. The
 best checkpoint and early stopping were chosen on that sample.
 
-**Decision.** `raidar.crop.PieceSource` wraps an indexable picture source and lists every piece of every picture,
+**Decision.** `recordstream.sources.piece.PieceSource` wraps an indexable picture source and lists every piece of every picture,
 side by side along rows and columns, at whole multiples of the piece: no overlap, so each pixel is scored once, and
 the piece past an edge padded with the picture's median. Each piece is `RandomCropDetection.cut_at` at its place —
 the one cut, written once. It is a SOURCE because a step that makes several records from one turns a stream
@@ -799,7 +799,7 @@ The count of truths grows by the boxes the edges split (the smoke folder: 55 box
 
 ```yaml
 val_set: !class:recordstream.core.stream.Stream
-  source: !class:raidar.crop.PieceSource
+  source: !class:recordstream.sources.piece.PieceSource
     source: !class:raidar.YoloSource {root: ./runs/pictures, split: val}
     height: 819
     width: 819
@@ -807,7 +807,7 @@ val_set: !class:recordstream.core.stream.Stream
 
 **What you may change.** How pictures are counted (a size read without decoding), how many pictures are kept for
 their pieces. What must hold: every pixel in exactly one piece, each piece the crop's own cut, indexable with a length.
-Pin: `tests/test_crop.py` (the `PieceSource` block).
+Pin: recordstream's `tests/test_crop.py` (the `PieceSource` block).
 
 ## 18. A wrapper says where its network saw the picture, and answers with a gradient when one is asked
 

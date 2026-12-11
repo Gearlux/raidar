@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
+- **The cut, the flip, the piece source and the outline key are recordstream's:** `raidar.crop`, `raidar.flip`
+  and `raidar.POLYGONS` are gone. A config names `recordstream.ops.crop.RandomCropDetection`,
+  `recordstream.ops.flip.FlipDetection` and `recordstream.sources.piece.PieceSource`; a producer imports
+  `recordstream.items.POLYGONS`. They run as they did.
 - **`DetectionEvaluation` is a `matrainer.evaluation.Evaluation`:** the folder, its summary's common part, `records.csv` and the
   whole-folder write are matrainer's, which owns the format; the folder written is unchanged. A record's `file` wrapped in a `Label` is now listed in `records.csv`; it was blank. It is now tagged `task="detection", role="evaluation"` like the other tasks' evaluations, and `FILES`, `RECALL_BY_FILE`, `EVALUATION_DIR` and `box_iou` are gone: a reader finds a table by its key in the summary's `files`, and the IoU is recordstream's.
 
@@ -14,12 +18,6 @@ All notable changes to this project are documented here. The format follows
 - **`YoloSink` says what reads its folder back:** `YoloSink.read_by` is
   `raidar.coco_or_yolo_source.CocoOrYoloSource` (recordstream's `DatasetStorage.read_by`), so a host handed a
   folder it wrote knows how to read it without asking.
-- **`raidar.flip.FlipDetection`** mirrors a picture with its boxes and mask outlines: `direction` is
-  `horizontal` (left to right), `vertical` (top to bottom) or `both` (half a turn). It flips every record it is
-  given; wrap it in `RandomApply` to flip a share. It says it is an augmentation (`role="augment"`), so a host
-  that lists the ops of a role offers it as one (`README.md`).
-- **`RandomCropDetection` says it is an augmentation**: `@configurable(category="op", role="augment")`, so a
-  host that lists the ops of a role offers it as one. How it runs is unchanged.
 - **A run names the YOLO folder it read.** `YoloSource.dataset_uri` is `file://<folder>?split=<split>`, so a
   run's manifest lists it; `RFDETRDetector` records its `data` folder there too in disk mode, and keeps its
   manifest in `output_dir` when no tracker is wired.

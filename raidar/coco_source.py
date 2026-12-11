@@ -24,8 +24,8 @@ import numpy as np
 from confluid import configurable
 from PIL import Image as PILImage
 from recordstream import Boxes, Image, Record
+from recordstream.items import POLYGONS
 
-from raidar.yolo_sink import POLYGONS
 from raidar.yolo_source import YoloSplit
 
 #: The file RF-DETR's reader asks for in each split folder.

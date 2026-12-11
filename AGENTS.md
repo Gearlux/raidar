@@ -37,8 +37,7 @@ Each runnable `raidar/<backend>_detector.py` is task hooks (here) + a matrainer 
 | `fcos/` | `spec.py`, five implementations (`torch_fcos`, `keras_fcos`, `tensorflow_fcos`, `flax_fcos`, `mlx_fcos`), `targets.py` (`FcosTargets`) |
 | `_keras.py`, `_tensorflow.py` | the one door to keras / tensorflow |
 | `yolo_sink.py`, `yolo_source.py`, `coco_source.py`, `coco_or_yolo_source.py` | the dataset folder writer and its readers |
-| `crop.py`, `relabel.py` | `RandomCropDetection`, `PieceSource`; `RelabelLabels` |
-| `flip.py` | `FlipDetection` |
+| `relabel.py` | `RelabelLabels` |
 | `detection_evaluation.py` | `DetectionEvaluation`: a detector scored on one set, its tables in `<run>/evaluation/<set>/` |
 | `graphs/*.model.yaml` | the flow graphs a model package is written from (package data) |
 | `annotation/` | the annotation workspace's `detection` source graph (entry point `annotaide.templates`) |
@@ -47,8 +46,11 @@ Each runnable `raidar/<backend>_detector.py` is task hooks (here) + a matrainer 
 `package_torchvision.yaml`, `package_rfdetr.yaml`, `package_huggingface.yaml`. Docs: `docs/architecture.md`,
 `docs/relabel.md`; every other topic is a README section.
 
-**Who owns what:** recordstream owns records, collate, `batch_boxes` / `batch_metadata`, the target ops and
-`DetectionOutput`. matrainer owns the trainer machinery, tracking, metric slots, the generic checkpoint loader, the
+**Who owns what:** recordstream owns records, collate, `batch_boxes` / `batch_metadata`, the target ops,
+`DetectionOutput`, and the ops on a picture with its boxes and mask outlines: the cut and the piece source
+(`recordstream.ops.crop.RandomCropDetection`, `recordstream.sources.PieceSource`), the flip
+(`recordstream.ops.flip.FlipDetection`) and the outline key (`recordstream.items.POLYGONS`). A generic record op is
+recordstream's; raidar imports it and never keeps a copy. matrainer owns the trainer machinery, tracking, metric slots, the generic checkpoint loader, the
 CLI factory and the lazy exports. raidar owns the detection hooks, model wrappers, the FCOS spec, registrations and
 configs.
 
@@ -142,18 +144,9 @@ Pins are in `tests/test_rfdetr_detector.py` unless named.
   model gets each instance's mask from `Boxes.extras[POLYGONS]` through RF-DETR's own `ConvertCoco`; the transforms
   take every argument RF-DETR's own folder loader passes them, `scale_jitter` included (§12, §13;
   `tests/test_stream_rfdetr_dataset.py`).
-- **`RandomCropDetection` cuts in the picture's OWN pixels before RF-DETR's resize:** exactly `height` x `width`
-  out, a smaller picture padded with its median and never stretched; `random` draws from Python's `random`, never
-  an instance RNG (pickled into every worker it would repeat); `densest` is searched exactly where a piece edge
-  meets a box edge, never on a sliding grid. Never move the cut into RF-DETR's `aug_config` (§12;
-  `tests/test_crop.py`).
-- **`FlipDetection` moves the picture, the boxes and the mask outlines TOGETHER, and always flips:** the boxes go
-  through `recordstream.frames.map_boxes` with the mirror's `FrameMap`, the outlines through `map_points` — never
-  arithmetic of its own; labels, classes and per-box columns stay as they were. It has no share of its own: a
-  share is `RandomApply` around it, never a `p` argument (`tests/test_flip.py`).
-- **`PieceSource` is a validation set of EVERY piece of every picture:** side by side, never overlapping, each piece
-  `RandomCropDetection.cut_at` at its place — never a second cut. It is a SOURCE, indexable with a length, and never
-  merges finds across pieces (§17; `tests/test_crop.py`).
+- **The cut, the flip and the piece source are recordstream's** (`recordstream.ops.crop`, `recordstream.ops.flip`,
+  `recordstream.sources.piece`; their rules and tests are there). A raidar config names them by those paths, and
+  the cut stays in the stream before RF-DETR's resize, never in RF-DETR's `aug_config` (§12).
 - **`keep_picture_size=True` skips RF-DETR's resize and NOTHING else** (`stream_rfdetr_dataset._unresized_transforms`
   keeps its augmentation routing and normalization); a second picture size is refused where it is read; a disk
   dataset is refused. Never pad or resize there to make sizes agree. Its prediction twin is
@@ -339,8 +332,8 @@ Pins are in `tests/test_yolo_sink.py` unless named.
   `data.yaml` keeps `channels: 3`. Pictures are written on `image_threads` threads under the index their record got
   in `write()`, `flush()` drains them before any sidecar, and the files equal a one-thread run's
   (`::TestGreyPictures`, `::TestPicturesWrittenOnThreads`).
-- **Instance masks ride `Boxes.extras[raidar.POLYGONS]`** (the contract is `yolo_sink`'s module docstring). The
-  sink writes ONE YOLO-seg ring per instance and COCO `segmentation` as the polygons apart; a split holding any ring
+- **Instance masks ride `Boxes.extras[recordstream.items.POLYGONS]`** (the contract is `yolo_sink`'s module
+  docstring). The sink writes ONE YOLO-seg ring per instance and COCO `segmentation` as the polygons apart; a split holding any ring
   holds NO box line, rewritten at `flush`; nothing goes in `data.yaml`; no key → byte-identical to the box-only
   output (§9; `::TestBoxOnlyRecordsAreUnchanged`, `::TestSeveralPolygonsOfOneInstance`, `::TestOneFormPerSplit`,
   `::TestRfdetrReadsTheFolderAsSegmentation`, `tests/test_yolo_source.py::TestPolygons`).

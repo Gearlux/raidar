@@ -17,9 +17,10 @@ from PIL import Image as PILImage
 from recordstream import Boxes
 from recordstream import Image as SFImage
 from recordstream import Record
+from recordstream.items import POLYGONS
 
 from raidar.coco_source import CocoSource
-from raidar.yolo_sink import POLYGONS, YoloSink
+from raidar.yolo_sink import YoloSink
 
 
 def _record(boxes: Any, labels: Any, height: int = 64, width: int = 96) -> Record:

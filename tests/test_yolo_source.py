@@ -18,9 +18,10 @@ from recordstream import Boxes
 from recordstream import Image as SFImage
 from recordstream import Record
 from recordstream.core import Stream
+from recordstream.items import POLYGONS
 from recordstream.sources.concat import ConcatSource
 
-from raidar.yolo_sink import POLYGONS, YoloSink
+from raidar.yolo_sink import YoloSink
 from raidar.yolo_source import YoloSource
 
 

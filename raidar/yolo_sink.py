@@ -51,7 +51,7 @@ torch) and whose target-key value is ``{"boxes": [N,4] xyxy-pixel float32, "labe
 produces. (No ``ultralytics`` import — it only writes the on-disk layout.)
 
 **Instance masks — the** ``polygons`` **contract.** A producer MAY put each instance's polygons in
-``target.extras["polygons"]`` (the key is :data:`POLYGONS`): a list of length N whose element ``i``
+``target.extras["polygons"]`` (the key is :data:`recordstream.items.POLYGONS`): a list of length N whose element ``i``
 is a LIST of polygons for box ``i``, each polygon a list of ``[x, y]`` pixel points (at least 3, a
 closed ring, the first point not repeated). The polygons of one instance do not overlap (they may
 touch). An element that is ``[]`` or ``None`` means the instance has no mask of its own: its mask is
@@ -107,6 +107,7 @@ from confluid import configurable
 from loggair import get_logger
 from PIL import Image
 from recordstream import Boxes, Label, Record, item_data
+from recordstream.items import POLYGONS
 from recordstream.storage.base import DatasetStorage, size_text
 
 logger = get_logger(__name__)
@@ -121,10 +122,6 @@ YoloMode = Literal["replace", "append"]
 ImageMode = Literal["rgb", "grey"]
 #: How many threads encode and write the pictures.
 ImageThreads = Annotated[int, Interval(ge=1)]
-#: The key of ``Boxes.extras`` (or of a dict target) under which a producer hands the sink each
-#: instance's polygons — the contract is in the module docstring. A producer imports this name rather
-#: than spelling the string.
-POLYGONS = "polygons"
 #: Every instance's polygons as ``(k, 2)`` float arrays in pixels (an empty list: no mask of its own).
 PolygonSets = List[List[np.ndarray]]
 
@@ -832,4 +829,4 @@ class YoloSink(DatasetStorage):
             yaml.safe_dump(payload, fp, sort_keys=False)
 
 
-__all__ = ["POLYGONS", "YoloLayout", "YoloMode", "YoloSink"]
+__all__ = ["YoloLayout", "YoloMode", "YoloSink"]

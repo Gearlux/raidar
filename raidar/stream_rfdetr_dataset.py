@@ -39,7 +39,7 @@ torchvision-detection convention raidar uses elsewhere,
   rectangle.
 
 The labels are read with the picture, per item — never walked ahead of it — so a random step in
-the stream (``raidar.crop.RandomCropDetection``) cuts the picture and its boxes alike.
+the stream (``recordstream.ops.crop.RandomCropDetection``) cuts the picture and its boxes alike.
 """
 
 from __future__ import annotations
@@ -51,6 +51,7 @@ import torch
 from loggair import get_logger
 from PIL import Image
 from recordstream import Boxes, Stream, item_data
+from recordstream.items import POLYGONS
 
 # PRIVATE rfdetr module, and it moves: `build_namespace` was renamed
 # `_namespace_from_configs` in rfdetr 1.9.0, which broke this import outright. rfdetr exposes
@@ -63,8 +64,6 @@ from rfdetr.datasets.coco import ConvertCoco, make_coco_transforms, make_coco_tr
 from rfdetr.datasets.transforms import AlbumentationsWrapper, Normalize
 from rfdetr.training.module_data import RFDETRDataModule
 from torchvision.transforms.v2 import ToDtype, ToImage
-
-from raidar.yolo_sink import POLYGONS
 
 logger = get_logger(__name__)
 

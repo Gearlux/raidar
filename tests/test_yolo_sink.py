@@ -23,9 +23,10 @@ from recordstream import Boxes
 from recordstream import Image as SFImage
 from recordstream import Record, item_data
 from recordstream.core import Stream
+from recordstream.items import POLYGONS
 from recordstream.storage.base import DatasetStorage
 
-from raidar.yolo_sink import POLYGONS, YoloSink, _bridged_ring, _jsonable_metadata, _to_uint8_hwc, _yolo_lines
+from raidar.yolo_sink import YoloSink, _bridged_ring, _jsonable_metadata, _to_uint8_hwc, _yolo_lines
 
 
 def _make_record(
@@ -472,12 +473,6 @@ def _coco(out: Path, layout: str = "rfdetr") -> Dict[str, Any]:
     path = out / "train" / "_annotations.coco.json" if layout == "rfdetr" else out / "annotations" / "train.json"
     sidecar: Dict[str, Any] = json.loads(path.read_text())
     return sidecar
-
-
-def test_the_key_producers_import_is_exported_from_the_package() -> None:
-    import raidar
-
-    assert raidar.POLYGONS == POLYGONS == "polygons"
 
 
 class TestBoxOnlyRecordsAreUnchanged:

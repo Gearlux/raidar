@@ -21,8 +21,7 @@ import yaml
 from confluid import configurable
 from PIL import Image as PILImage
 from recordstream import Boxes, Image, Record
-
-from raidar.yolo_sink import POLYGONS
+from recordstream.items import POLYGONS
 
 #: The split folders the sink writes.
 YoloSplit = Literal["train", "val", "test"]
@@ -81,7 +80,7 @@ class YoloSource:
     carries no target at all, so the two are never mistaken for each other.
 
     A YOLO-seg line (a polygon) is read as the instance's mask: its box is the polygon's bounding
-    box and ``target.extras["polygons"]`` (:data:`~raidar.yolo_sink.POLYGONS`, the contract the sink
+    box and ``target.extras["polygons"]`` (:data:`recordstream.items.POLYGONS`, the contract the sink
     documents) holds, per instance, ``[ring]`` — the one ring the line carries, ``[[x, y], ...]`` in
     pixels, bridges and all — or ``[]`` for an instance read from a box line. A record with no polygon
     line has no ``polygons`` entry at all.

@@ -18,11 +18,11 @@ pytest.importorskip("rfdetr.training")  # the [train,loggers] extras
 import torch  # noqa: E402
 from recordstream import Boxes, Image, Record  # noqa: E402
 from recordstream.core import Stream  # noqa: E402
+from recordstream.items import POLYGONS  # noqa: E402
 from rfdetr.config import RFDETRNanoConfig, TrainConfig  # noqa: E402
 
 import raidar.stream_rfdetr_dataset as frd  # noqa: E402
 from raidar.stream_rfdetr_dataset import StreamRFDETRDataModule, StreamRFDETRDataset  # noqa: E402
-from raidar.yolo_sink import POLYGONS  # noqa: E402
 
 
 def _det_record(image: Any, boxes: Any, labels: Any, idx: int) -> Record:
@@ -213,9 +213,8 @@ def test_cut_pictures_of_any_height_batch_into_masks_of_one_size() -> None:
     """Pictures 100, 1008 and 3000 rows tall, as RF-DETR's shape-keeping training resize sees them: each cut to one
     48 x 48 piece first, their masks join into one batch; uncut, the batch stops on the masks' sizes — the run that
     stopped on 2026-10-12 (``Sizes of tensors must match except in dimension 0``)."""
+    from recordstream.ops.crop import RandomCropDetection
     from rfdetr.utilities.tensors import collate_fn
-
-    from raidar.crop import RandomCropDetection
 
     records = [_seg_record(height, 48) for height in (100, 1008, 3000, 1008)]
     random.seed(0)

@@ -342,7 +342,7 @@ and a picture's labels are read with the picture — so a random step in the str
 The `RFDETRModel` wrapper (the lightning backend) offers the four detection variants: it builds box targets and no
 masks.
 
-### One picture size for any picture — `raidar.crop.RandomCropDetection`
+### One picture size for any picture — `recordstream.ops.crop.RandomCropDetection`
 
 RF-DETR batches a seg model's masks only when every picture of a batch comes out of its own resize the same size;
 pictures of different shapes stop the run (`Sizes of tensors must match except in dimension 0`), and its own crop
@@ -364,11 +364,11 @@ runnable: !class:raidar.RFDETRDetector
   train_set: !class:recordstream.core.stream.Stream
     source: !class:raidar.YoloSource {root: ./runs/pictures, split: train}
     ops:
-      - !class:raidar.crop.RandomCropDetection {height: 504, width: 504, placement: random}
+      - !class:recordstream.ops.crop.RandomCropDetection {height: 504, width: 504, placement: random}
   val_set: !class:recordstream.core.stream.Stream
     source: !class:raidar.YoloSource {root: ./runs/pictures, split: val}
     ops:
-      - !class:raidar.crop.RandomCropDetection {height: 504, width: 504, placement: centre}
+      - !class:recordstream.ops.crop.RandomCropDetection {height: 504, width: 504, placement: centre}
 ```
 
 **The piece with the most boxes — `placement: densest`.** A picture far larger than a labelling tool or a model takes
@@ -376,7 +376,7 @@ can be written as ONE piece of it — the one that keeps the most boxes:
 
 ```yaml
 ops:
-  - !class:raidar.crop.RandomCropDetection {height: 819, width: 2048, placement: densest}
+  - !class:recordstream.ops.crop.RandomCropDetection {height: 819, width: 2048, placement: densest}
 ```
 
 A box counts when the cut keeps it — `min_size_px` left of it both ways, the rule that drops a box. Of the pieces
@@ -387,7 +387,7 @@ where a piece edge meets a box edge is tried, on both axes. The boxes outside th
 Without the cut, a folder of pictures of several heights read by RF-DETR's shape-keeping resize stops on the masks'
 sizes, and a 504 x 3000 picture reaches the model 224 px wide.
 
-**Mirror a picture with its boxes — `raidar.flip.FlipDetection`.** It mirrors the picture, the boxes and the mask
+**Mirror a picture with its boxes — `recordstream.ops.flip.FlipDetection`.** It mirrors the picture, the boxes and the mask
 outlines together: `direction` is `horizontal` (left to right, the default), `vertical` (top to bottom) or `both`
 (half a turn). It flips every record it is given, so a share of the records is `RandomApply` around it:
 
@@ -395,13 +395,13 @@ outlines together: `direction` is `horizontal` (left to right, the default), `ve
 ops:
   - !class:recordstream.ops.random_apply.RandomApply
     probability: 0.5
-    op: !class:raidar.flip.FlipDetection {direction: horizontal}
+    op: !class:recordstream.ops.flip.FlipDetection {direction: horizontal}
 ```
 
 A box `[2, 3, 10, 9]` in a picture 30 px wide becomes `[20, 3, 28, 9]`. A record without `target` has its picture
 flipped alone. Mind what the picture shows: a left-right flip of a picture whose axes are measurements reverses one of them.
 
-**Validate on every piece — `raidar.crop.PieceSource`.** The middle piece of a picture much larger than the piece is a
+**Validate on every piece — `recordstream.sources.piece.PieceSource`.** The middle piece of a picture much larger than the piece is a
 small sample of it: on pictures 19 530 px wide cut to 819 px pieces, the middle pieces held 262 of 5 124 validation
 boxes, and one class's AP stood on a single box. `PieceSource` makes the same cut at every place of every picture,
 side by side: one record per piece, the pieces never overlapping (each pixel scored once), a piece reaching past the
@@ -411,7 +411,7 @@ records from one would make the stream iterable-only:
 
 ```yaml
   val_set: !class:recordstream.core.stream.Stream
-    source: !class:raidar.crop.PieceSource
+    source: !class:recordstream.sources.piece.PieceSource
       source: !class:raidar.YoloSource {root: ./runs/pictures, split: val}
       height: 504
       width: 504
@@ -550,11 +550,11 @@ folder is the one a single thread writes; a write that fails stops the run.
 #### Instance masks — `Boxes.extras["polygons"]`
 
 A record's target is a `recordstream.Boxes` (`boxes` `[N, 4]` xyxy pixels, `labels` `[N]`). A
-producer MAY add each instance's polygons under `target.extras["polygons"]` — `raidar.POLYGONS`
+producer MAY add each instance's polygons under `target.extras["polygons"]` — `recordstream.items.POLYGONS`
 names the key — and the sink then writes masks, which RF-DETR's `seg-*` models train on:
 
 ```python
-from raidar import POLYGONS
+from recordstream.items import POLYGONS
 from recordstream import Boxes
 
 target = Boxes(

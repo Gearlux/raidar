@@ -74,7 +74,6 @@ _BACKEND_NAMES = {
     "CocoSource": ("raidar.coco_source", ""),
     "CocoOrYoloSource": ("raidar.coco_or_yolo_source", ""),
     # The key a producer puts each instance's polygons under in `Boxes.extras` (a constant, not a class).
-    "POLYGONS": ("raidar.yolo_sink", ""),
 }
 
 __all__ = [*_BACKEND_NAMES]
