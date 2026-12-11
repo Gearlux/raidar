@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- **`DetectionEvaluation` is a `matrainer.evaluation.Evaluation`:** the folder, its summary's common part, `records.csv` and the
+  whole-folder write are matrainer's, which owns the format; the folder written is unchanged. A record's `file` wrapped in a `Label` is now listed in `records.csv`; it was blank. It is now tagged `task="detection", role="evaluation"` like the other tasks' evaluations, and `FILES`, `RECALL_BY_FILE`, `EVALUATION_DIR` and `box_iou` are gone: a reader finds a table by its key in the summary's `files`, and the IoU is recordstream's.
+
 ### Added
 - **`YoloSink` says what reads its folder back:** `YoloSink.read_by` is
   `raidar.coco_or_yolo_source.CocoOrYoloSource` (recordstream's `DatasetStorage.read_by`), so a host handed a

@@ -8,17 +8,10 @@ from typing import Any, Dict, List, Optional, Sequence
 import numpy as np
 import pytest
 import yaml
+from matrainer.evaluation import read_table
 from recordstream import Boxes
 
-from raidar.detection_evaluation import (
-    BACKGROUND,
-    CONFIDENCES,
-    FILES,
-    DetectionEvaluation,
-    Outcome,
-    Scored,
-    average_precision,
-)
+from raidar.detection_evaluation import BACKGROUND, CONFIDENCES, DetectionEvaluation, Outcome, Scored, average_precision
 
 NAMES = {0: "cat", 1: "dog"}
 
@@ -213,7 +206,9 @@ class TestTheFolderItWrites:
             records=_records(), run_folder=str(tmp_path), name="test", class_names=NAMES
         ).run()
         folder = tmp_path / "evaluation" / "test"
-        assert sorted(p.name for p in folder.iterdir()) == sorted(list(FILES.values()) + ["summary.yaml"])
+        tables = ["classes", "confusion", "outcomes", "per_class", "pr", "records", "thresholds"]
+        assert sorted(summary["files"]) == tables
+        assert sorted(p.name for p in folder.iterdir()) == sorted([f"{key}.csv" for key in tables] + ["summary.yaml"])
         assert yaml.safe_load((folder / "summary.yaml").read_text()) == summary
         assert (summary["records"], summary["truth_boxes"], summary["predicted_boxes"]) == (2, 3, 4)
         assert summary["classes"] == ["cat", "dog"] and summary["device"] == "cpu"
@@ -379,17 +374,17 @@ class TestEachRecordsFile:
         records[0]["file"] = "/data/a.png"
         records[1]["file"] = "/data/b.png"
         DetectionEvaluation(records=records, run_folder=str(tmp_path), name="test").run()
-        rows = _rows(tmp_path / "evaluation" / "test" / FILES["records"])
+        rows = read_table(tmp_path / "evaluation" / "test", "records")
         assert [(row["record"], row["file"]) for row in rows] == [("set#a", "/data/a.png"), ("set#b", "/data/b.png")]
 
     def test_the_entry_naming_the_file_is_a_setting(self, tmp_path: Path) -> None:
         records = _records()
         records[0]["path"] = "/data/a.png"
         DetectionEvaluation(records=records, run_folder=str(tmp_path), name="test", file="path").run()
-        rows = _rows(tmp_path / "evaluation" / "test" / FILES["records"])
+        rows = read_table(tmp_path / "evaluation" / "test", "records")
         assert [(row["record"], row["file"]) for row in rows] == [("set#a", "/data/a.png"), ("set#b", "")]
 
     def test_a_record_naming_no_file_is_listed_without_one(self, tmp_path: Path) -> None:
         DetectionEvaluation(records=_records(), run_folder=str(tmp_path), name="test").run()
-        rows = _rows(tmp_path / "evaluation" / "test" / FILES["records"])
+        rows = read_table(tmp_path / "evaluation" / "test", "records")
         assert [(row["record"], row["file"]) for row in rows] == [("set#a", ""), ("set#b", "")]

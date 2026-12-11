@@ -378,9 +378,10 @@ Pins are in `tests/test_yolo_sink.py` unless named.
 - **`DetectionEvaluation` SCORES records and predicts nothing:** the stream it is given predicts (a `ModelPredict`
   step), so every model is evaluated the same way. It is no backend's evaluator — a backend's `test` task stays its
   own `@entrypoint` (§21).
-- **It writes `<run>/evaluation/<name>/` whole,** built in a hidden folder beside it and moved in place (a reader
-  never sees half), and a second evaluation replaces the first. The parameter is `run_folder`, never `run`, which
-  would shadow `run()` (`tests/test_detection_evaluation.py::TestTheFolderItWrites`).
+- **It is a `matrainer.evaluation.Evaluation`, tagged `@configurable(task="detection", role="evaluation")`:** the
+  folder `<run>/evaluation/<name>/`, `summary.yaml`'s common part, `records.csv`, the record loop and the
+  whole-folder write are matrainer's (its `docs/evaluation.md`); this class keeps only its settings, its scoring and
+  its tables. Its IoU is recordstream's `box_iou` (`tests/test_detection_evaluation.py::TestTheFolderItWrites`).
 - **Its mAP is COCO's, held to torchmetrics' `MeanAveragePrecision`** (50, 75, 50:95, per class); a change to the
   matching or the accumulation keeps that test green
   (`tests/test_detection_evaluation.py::test_the_map_is_cocos_as_torchmetrics_computes_it`).
@@ -390,7 +391,8 @@ Pins are in `tests/test_yolo_sink.py` unless named.
 - **`outcomes.csv` holds a row per box and STRETCH of confidence** (`from`, `to`) over which its outcome and its pair
   hold, so a reader finds a confusion cell's boxes at any confidence without the evaluation run again; a predicted
   box has no row above its score. A predicted box without a vocabulary is named by the truth's `Boxes.classes`.
-- **`records.csv` names each record's file** (the record's `file` entry, blank when it names none): an outcome's
+- **`records.csv` names each record's file** (the record's `file` entry, unwrapped from a `Label`, blank when it names
+  none): an outcome's
   `record` is an id, never a path, and a reader opens a box's record through this table
   (`tests/test_detection_evaluation.py::TestEachRecordsFile`).
 

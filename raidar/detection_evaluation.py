@@ -21,7 +21,7 @@ so any model a wrapper answers for is evaluated the same way. It writes ``<run>/
 ``records.csv``     every record: its id (the ``record`` of ``outcomes.csv``) and the file it was read from, its
                     ``file`` entry (blank when it names none) — what a reader opens a box's record by
 ``recall_by.csv``   with ``recall_by`` set: per confidence, class (and ``all``) and band of a value every truth box
-                    carries (``Boxes.extras[recall_by]``, its SNR): the truth boxes in the band, those found, recall
+                    carries (``Boxes.extras[recall_by]``, its area): the truth boxes in the band, those found, recall
 ==================  ==============================================================================================
 
 **mAP is COCO's** (pycocotools' ``evaluate``/``accumulate``, bbox, every area): per image and class the
@@ -39,25 +39,17 @@ prediction all count; the median over the records. The device is the one the str
 model to.
 """
 
-import csv
 import math
-import os
-import platform
-import shutil
-import time
-from datetime import datetime, timezone
-from pathlib import Path
-from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
-import yaml
 from confluid import configurable
 from loggair import get_logger
+from matrainer.evaluation import Evaluation, Table, rounded
+from recordstream.ops.image import box_iou
 
 logger = get_logger(__name__)
 
-#: The folder under a run every evaluation lies in, one folder per evaluation set.
-EVALUATION_DIR = "evaluation"
 #: The class name of no box: the confusion's column of missed boxes and its row of false alarms.
 BACKGROUND = "background"
 #: The confidences the tables are written at.
@@ -66,18 +58,6 @@ CONFIDENCES: Tuple[float, ...] = tuple(round(step / 100, 2) for step in range(10
 COCO_IOUS: Tuple[float, ...] = tuple(round(0.5 + 0.05 * step, 2) for step in range(10))
 #: The recall points COCO reads precision at.
 RECALLS = np.linspace(0.0, 1.0, 101)
-#: What each file holds — the names ``summary.yaml`` lists.
-FILES = {
-    "thresholds": "thresholds.csv",
-    "per_class": "per_class.csv",
-    "confusion": "confusion.csv",
-    "classes": "classes.csv",
-    "pr": "pr.csv",
-    "outcomes": "outcomes.csv",
-    "records": "records.csv",
-}
-#: The recall per band of a truth box's value, written when ``recall_by`` names one.
-RECALL_BY_FILE = "recall_by.csv"
 #: The band of a truth box without the value.
 NO_VALUE = "none"
 #: Each box's outcome, by the side it is on.
@@ -156,21 +136,6 @@ def _canvas(boxes: Any) -> Optional[Tuple[int, int]]:
     if canvas is None or len(canvas) != 2:
         return None
     return int(canvas[0]), int(canvas[1])
-
-
-def box_iou(boxes: np.ndarray, truth: np.ndarray) -> np.ndarray:
-    """``[P, T]`` intersection over union of xyxy boxes — COCO's: a box's area its width times its height."""
-    if not len(boxes) or not len(truth):
-        return np.zeros((len(boxes), len(truth)))
-    x0 = np.maximum(boxes[:, None, 0], truth[None, :, 0])
-    y0 = np.maximum(boxes[:, None, 1], truth[None, :, 1])
-    x1 = np.minimum(boxes[:, None, 2], truth[None, :, 2])
-    y1 = np.minimum(boxes[:, None, 3], truth[None, :, 3])
-    inter = np.clip(x1 - x0, 0, None) * np.clip(y1 - y0, 0, None)
-    area = (boxes[:, 2] - boxes[:, 0]) * (boxes[:, 3] - boxes[:, 1])
-    truth_area = (truth[:, 2] - truth[:, 0]) * (truth[:, 3] - truth[:, 1])
-    union = area[:, None] + truth_area[None, :] - inter
-    return np.where(union > 0, inter / np.where(union > 0, union, 1), 0.0)
 
 
 def match(
@@ -288,18 +253,6 @@ def _classes(labels: np.ndarray, vocabulary: Optional[Sequence[str]], names: Map
     return out
 
 
-def _rounded(value: Optional[float]) -> Any:
-    return None if value is None or (isinstance(value, float) and math.isnan(value)) else round(float(value), 6)
-
-
-def _write_csv(path: Path, columns: Sequence[str], rows: Iterable[Sequence[Any]]) -> None:
-    with path.open("w", newline="") as handle:
-        writer = csv.writer(handle)
-        writer.writerow(columns)
-        for row in rows:
-            writer.writerow(["" if value is None else value for value in row])
-
-
 def _ratio(part: int, whole: int) -> Optional[float]:
     return part / whole if whole else None
 
@@ -327,8 +280,8 @@ def _stretch(
             opened[side][box] = None if what == "below" else [confidence, confidence, what, pair]
 
 
-@configurable
-class DetectionEvaluation:
+@configurable(task="detection", role="evaluation", framework="numpy")
+class DetectionEvaluation(Evaluation):
     """A detector scored on one evaluation set, written to ``<run>/evaluation/<name>/`` (the module's table).
 
     Args:
@@ -343,7 +296,7 @@ class DetectionEvaluation:
             out — the truth's for a predicted box that carries none — and an id no one names is its number.
         iou_threshold: How much a predicted box overlaps a truth box to find it, for the outcomes and the curves.
         max_detections: COCO's cap: the best-scoring boxes of a class on one record its mAP counts.
-        recall_by: A value each truth box carries in its ``Boxes.extras`` (``snr_db``): the recall is also
+        recall_by: A value each truth box carries in its ``Boxes.extras`` (``area``): the recall is also
             written per band of it (``recall_by.csv``). Blank writes no such table.
         recall_edges: The edges of the bands, rising (``[0, 5, 10]``: under 0, 0 to 5, 5 to 10, 10 and over); empty
             cuts the truth boxes' values into five bands of as many boxes each.
@@ -364,96 +317,44 @@ class DetectionEvaluation:
         recall_edges: Optional[List[float]] = None,
         file: str = "file",
     ) -> None:
-        self.records = records
-        self.run_folder = str(run_folder)
-        self.name = str(name)
-        self.truth = str(truth)
-        self.predictions = str(predictions)
+        super().__init__(
+            records=records, run_folder=run_folder, name=name, truth=truth, predictions=predictions, file=file
+        )
         self.class_names = {int(k): str(v) for k, v in (class_names or {}).items()}
         self.iou_threshold = float(iou_threshold)
         self.max_detections = int(max_detections)
         self.recall_by = str(recall_by or "")
         self.recall_edges = [float(edge) for edge in recall_edges] if recall_edges else []
-        self.file = str(file or "")
-
-    @property
-    def run_path(self) -> Path:
-        return Path(os.path.expanduser(os.path.expandvars(self.run_folder)))
-
-    def folder(self) -> Path:
-        """Where the evaluation is written: ``<run>/evaluation/<name>/``."""
-        return self.run_path / EVALUATION_DIR / self.name
 
     def _check(self) -> None:
-        if self.records is None:
-            raise ValueError("DetectionEvaluation needs `records`: the evaluation set, predicted by its last step")
-        if not self.run_folder or not self.name:
-            raise ValueError("DetectionEvaluation needs `run_folder` (the run's) and `name` (the evaluation set's)")
+        super()._check()
         if not 0 < self.iou_threshold <= 1:
             raise ValueError(f"DetectionEvaluation: iou_threshold is in (0, 1], got {self.iou_threshold}")
         if any(b <= a for a, b in zip(self.recall_edges, self.recall_edges[1:])):
             raise ValueError(f"DetectionEvaluation: recall_edges rise, got {self.recall_edges}")
 
-    def _ids(self) -> Iterator[str]:
-        try:
-            from recordstream.record_id import record_ids
-
-            yield from record_ids(self.records)
-        except Exception as exc:  # noqa: BLE001 - a stream that cannot name its records is numbered
-            logger.debug(f"DetectionEvaluation: the records are numbered ({exc})")
-        count = 0
-        while True:
-            yield str(count)
-            count += 1
-
-    def _scored(self) -> Tuple[List[Scored], List[float]]:
-        """Every record's boxes, and how long each record took to come."""
-        scored: List[Scored] = []
-        times: List[float] = []
-        ids = self._ids()
-        records = iter(self.records)
-        while True:
-            started = time.perf_counter()
-            try:
-                record = next(records)
-            except StopIteration:
-                break
-            times.append(time.perf_counter() - started)
-            record_id = record.get("id") or record.get("record_id") or next(ids)
-            truth, found = record.get(self.truth), record.get(self.predictions)
-            if truth is None or found is None:
-                missing = self.truth if truth is None else self.predictions
-                raise ValueError(
-                    f"DetectionEvaluation: record {record_id} has no {missing!r} — the truth is `truth`, the "
-                    "model's answer `predictions` (a ModelPredict step's `output`)"
-                )
-            scores = _array(getattr(found, "scores", None))
-            boxes = _array(getattr(found, "boxes", None))
-            if len(scores) != len(boxes.reshape(-1, 4)):
-                raise ValueError(f"DetectionEvaluation: record {record_id}'s predicted boxes carry no scores")
-            scored.append(
-                Scored(
-                    str(record_id),
-                    _array(getattr(truth, "boxes", None)),
-                    _classes(_array(getattr(truth, "labels", None)), getattr(truth, "classes", None), self.class_names),
-                    boxes,
-                    _classes(
-                        _array(getattr(found, "labels", None)),
-                        getattr(found, "classes", None) or getattr(truth, "classes", None),
-                        self.class_names,
-                    ),
-                    scores,
-                    self._truth_values(truth, str(record_id)),
-                    _canvas(truth),
-                    self._file(record),
-                )
-            )
-        return scored, times
-
-    def _file(self, record: Mapping[str, Any]) -> str:
-        """The file the record names under ``file``, blank when it names none."""
-        named = record.get(self.file) if self.file else None
-        return str(named) if isinstance(named, (str, os.PathLike)) else ""
+    def _boxes(self, record_id: str, record: Mapping[str, Any]) -> Scored:
+        """One record's truth and predicted boxes."""
+        truth, found = record.get(self.truth), record.get(self.predictions)
+        scores = _array(getattr(found, "scores", None))
+        boxes = _array(getattr(found, "boxes", None))
+        if len(scores) != len(boxes.reshape(-1, 4)):
+            raise ValueError(f"DetectionEvaluation: record {record_id}'s predicted boxes carry no scores")
+        return Scored(
+            record_id,
+            _array(getattr(truth, "boxes", None)),
+            _classes(_array(getattr(truth, "labels", None)), getattr(truth, "classes", None), self.class_names),
+            boxes,
+            _classes(
+                _array(getattr(found, "labels", None)),
+                getattr(found, "classes", None) or getattr(truth, "classes", None),
+                self.class_names,
+            ),
+            scores,
+            self._truth_values(truth, record_id),
+            _canvas(truth),
+            self._file(record),
+        )
 
     def _truth_values(self, truth: Any, record_id: str) -> Optional[List[Optional[float]]]:
         """The ``recall_by`` value of each truth box, ``None`` for one without — or ``None`` when none is asked."""
@@ -478,11 +379,7 @@ class DetectionEvaluation:
         values = [v for record in records for v in record.truth_values if v is not None]
         if not values:
             return []
-        return sorted({_rounded(float(q)) for q in np.quantile(values, [0.2, 0.4, 0.6, 0.8])})
-
-    def _device(self) -> str:
-        devices = [str(getattr(op, "resolved_device", "") or "") for op in getattr(self.records, "ops", None) or []]
-        return ", ".join(dict.fromkeys(device for device in devices if device))
+        return sorted({rounded(float(q)) for q in np.quantile(values, [0.2, 0.4, 0.6, 0.8])})
 
     def _class_order(self, records: Sequence[Scored]) -> List[str]:
         seen = {name for record in records for name in record.truth_classes + record.classes}
@@ -492,13 +389,10 @@ class DetectionEvaluation:
     def run(self) -> Dict[str, Any]:
         """Score the records and write the evaluation's folder; answers its summary."""
         self._check()
-        records, times = self._scored()
+        scored, times = self._scored(self._boxes)
+        records = [one.value for one in scored]
         classes = self._class_order(records)
-        logger.info(f"DetectionEvaluation: {len(records)} records of {self.name!r} scored; writing the tables")
-        writing = self.folder().with_name(f".{self.name}.writing")
-        if writing.exists():
-            shutil.rmtree(writing)
-        writing.mkdir(parents=True)
+        tables: List[Table] = []
 
         # COCO's mAP and each class's AP; the precision-recall curves at the evaluation's IoU.
         ap: Dict[Tuple[str, float], Optional[float]] = {}
@@ -514,27 +408,31 @@ class DetectionEvaluation:
             return float(np.mean(values)) if values else None
 
         truths = {cls: sum(record.truth_classes.count(cls) for record in records) for cls in classes}
-        _write_csv(
-            writing / FILES["classes"],
-            ["class", "truth", "AP_50", "AP_50_95"],
-            (
-                [
-                    cls,
-                    truths[cls],
-                    _rounded(ap[(cls, 0.5)]),
-                    _rounded(
-                        float(np.mean([ap[(cls, iou)] for iou in COCO_IOUS])) if ap[(cls, 0.5)] is not None else None
-                    ),
-                ]
-                for cls in classes
-            ),
+        tables.append(
+            Table(
+                "classes",
+                ["class", "truth", "AP_50", "AP_50_95"],
+                (
+                    [
+                        cls,
+                        truths[cls],
+                        rounded(ap[(cls, 0.5)]),
+                        rounded(
+                            float(np.mean([ap[(cls, iou)] for iou in COCO_IOUS]))
+                            if ap[(cls, 0.5)] is not None
+                            else None
+                        ),
+                    ]
+                    for cls in classes
+                ),
+            )
         )
         rows: List[List[Any]] = []
         drawn = [cls for cls in classes if truths[cls]]
         for cls in drawn + (["all"] if drawn else []):
             curve = curves[cls] if cls != "all" else np.mean([curves[c] for c in drawn], axis=0)
-            rows.extend([cls, _rounded(r), _rounded(p)] for r, p in zip(RECALLS, curve))
-        _write_csv(writing / FILES["pr"], ["class", "recall", "precision"], rows)
+            rows.extend([cls, rounded(r), rounded(p)] for r, p in zip(RECALLS, curve))
+        tables.append(Table("pr", ["class", "recall", "precision"], rows))
 
         # The outcomes at every confidence: the counts, per class, and the confusion.
         threshold_rows: List[List[Any]] = []
@@ -581,12 +479,12 @@ class DetectionEvaluation:
             f1 = 2 * tp / (2 * tp + fp + fn) if tp else 0.0
             if f1 > best[0]:
                 best = (f1, confidence)
-            threshold_rows.append([confidence, tp, fp, fn, _rounded(precision), _rounded(recall), _rounded(f1)])
+            threshold_rows.append([confidence, tp, fp, fn, rounded(precision), rounded(recall), rounded(f1)])
             class_rows.extend(
                 [confidence, cls, truths[cls]] + [counts[cls][what] for what in counts[cls]] for cls in classes
             )
             recall_rows.extend(
-                [confidence, cls, band_names[band], truth, found, _rounded(_ratio(found, truth))]
+                [confidence, cls, band_names[band], truth, found, rounded(_ratio(found, truth))]
                 for (cls, band), (truth, found) in sorted(
                     found_in.items(), key=lambda item: ((classes + ["all"]).index(item[0][0]), item[0][1])
                 )
@@ -597,23 +495,15 @@ class DetectionEvaluation:
                 for predicted in classes + [BACKGROUND]
                 if (truth_cls, predicted) in confusion
             )
-        _write_csv(
-            writing / FILES["thresholds"],
-            ["confidence", "tp", "fp", "fn", "precision", "recall", "F1"],
-            threshold_rows,
-        )
-        _write_csv(
-            writing / FILES["per_class"],
-            ["confidence", "class", "truth", "correct", "misclassified", "missed", "false_alarm"],
-            class_rows,
-        )
-        _write_csv(writing / FILES["confusion"], ["confidence", "truth", "predicted", "count"], confusion_rows)
-        files = dict(FILES)
-        if self.recall_by:
-            files["recall_by"] = RECALL_BY_FILE
-            _write_csv(
-                writing / RECALL_BY_FILE, ["confidence", "class", "band", "truth", "found", "recall"], recall_rows
-            )
+        tables += [
+            Table("thresholds", ["confidence", "tp", "fp", "fn", "precision", "recall", "F1"], threshold_rows),
+            Table(
+                "per_class",
+                ["confidence", "class", "truth", "correct", "misclassified", "missed", "false_alarm"],
+                class_rows,
+            ),
+            Table("confusion", ["confidence", "truth", "predicted", "count"], confusion_rows),
+        ]
 
         # Every box's outcome at every confidence, a row per stretch of confidences it holds one outcome over.
         optimal = best[1]
@@ -632,76 +522,65 @@ class DetectionEvaluation:
             overlap = (record.iou[pair, box] if truth_side else record.iou[box, pair]) if pair >= 0 else None
             row = (
                 [record.record_id, side, box]
-                + [_rounded(v) for v in corners]
-                + [cls, None if truth_side else _rounded(record.scores[box]), start, end, what]
-                + [pair if pair >= 0 else None, paired, _rounded(overlap)]
+                + [rounded(v) for v in corners]
+                + [cls, None if truth_side else rounded(record.scores[box]), start, end, what]
+                + [pair if pair >= 0 else None, paired, rounded(overlap)]
             )
             if self.recall_by:  # a truth box's value and its band; a predicted box has neither
                 value = record.truth_values[box] if truth_side else None
-                row += [_rounded(value), band_names[banded[place][box]] if truth_side else None]
+                row += [rounded(value), band_names[banded[place][box]] if truth_side else None]
             box_rows.append(row)
-        _write_csv(
-            writing / FILES["outcomes"],
-            ["record", "side", "box", "x0", "y0", "x1", "y1", "class", "score", "from", "to", "outcome", "pair"]
-            + ["paired_class", "iou"]
-            + (["value", "band"] if self.recall_by else []),
-            box_rows,
+        tables.append(
+            Table(
+                "outcomes",
+                ["record", "side", "box", "x0", "y0", "x1", "y1", "class", "score", "from", "to", "outcome", "pair"]
+                + ["paired_class", "iou"]
+                + (["value", "band"] if self.recall_by else []),
+                box_rows,
+            )
         )
-
-        _write_csv(writing / FILES["records"], ["record", "file"], [[r.record_id, r.file] for r in records])
+        if self.recall_by:
+            tables.append(Table("recall_by", ["confidence", "class", "band", "truth", "found", "recall"], recall_rows))
 
         at_best = next(row for row in threshold_rows if row[0] == optimal)
-        summary: Dict[str, Any] = {
-            "eval_set": self.name,
-            "run": str(self.run_path.resolve()),
-            "evaluated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "records": len(records),
+        fields: Dict[str, Any] = {
             "truth_boxes": int(sum(truths.values())),
             "predicted_boxes": int(sum(len(record.classes) for record in records)),
             "classes": classes,
             "iou_threshold": self.iou_threshold,
             "max_detections": self.max_detections,
-            "metrics": {
-                "mAP_50": _rounded(mean_ap([0.5])),
-                "mAP_75": _rounded(mean_ap([0.75])),
-                "mAP_50_95": _rounded(mean_ap(COCO_IOUS)),
+        }
+        if self.recall_by:
+            fields["recall_by"] = {"value": self.recall_by, "edges": edges, "bands": band_names}
+        canvases = [record.canvas for record in records if record.canvas is not None]
+        if canvases:
+            height, width = np.median(np.asarray(canvases, dtype=float), axis=0)
+            fields["picture"] = {"height": int(round(height)), "width": int(round(width))}
+        return self._write(
+            records=[(one.record_id, one.file) for one in scored],
+            times=times,
+            fields=fields,
+            metrics={
+                "mAP_50": rounded(mean_ap([0.5])),
+                "mAP_75": rounded(mean_ap([0.75])),
+                "mAP_50_95": rounded(mean_ap(COCO_IOUS)),
                 "precision": at_best[4],
                 "recall": at_best[5],
                 "F1": at_best[6],
                 "optimal_confidence": optimal,
-                "median_time_ms": _rounded(float(np.median(times)) * 1000) if times else None,
             },
-            "device": self._device(),
-            "machine": platform.machine(),
-            "files": files,
-        }
-        if self.recall_by:
-            summary["recall_by"] = {"value": self.recall_by, "edges": edges, "bands": band_names}
-        canvases = [record.canvas for record in records if record.canvas is not None]
-        if canvases:
-            height, width = np.median(np.asarray(canvases, dtype=float), axis=0)
-            summary["picture"] = {"height": int(round(height)), "width": int(round(width))}
-        (writing / "summary.yaml").write_text(yaml.safe_dump(summary, sort_keys=False))
-        final = self.folder()
-        if final.exists():
-            shutil.rmtree(final)
-        os.replace(writing, final)
-        logger.info(f"DetectionEvaluation: written to {final}")
-        return summary
+            tables=tables,
+        )
 
 
 __all__ = [
     "BACKGROUND",
     "CONFIDENCES",
     "COCO_IOUS",
-    "EVALUATION_DIR",
-    "FILES",
     "NO_VALUE",
-    "RECALL_BY_FILE",
     "DetectionEvaluation",
     "Outcome",
     "Scored",
     "average_precision",
-    "box_iou",
     "match",
 ]
