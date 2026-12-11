@@ -40,7 +40,7 @@ and the source); each run rewrites only its own ``images/<split>`` /
 each other.
 
 Compared to the in-memory ``raidar.ultralytics.stream_yolo_dataset.StreamYOLODataset``
-(which recomputes spectrograms every epoch from the IQ source), the on-disk
+(which recomputes every picture every epoch from its source), the on-disk
 dataset trades startup cost for faster epochs and lets third-party tools
 (FiftyOne, pycocotools, ultralytics' own CLI) consume the same data.
 
@@ -78,9 +78,9 @@ exactly what it always wrote. With polygons:
   YOLO reader tells a box line (5 fields) from a polygon line (7 or more) line by line and builds
   masks when the model asks for them, and Ultralytics decides per label file.
 
-**Grey pictures.** ``image_mode: grey`` writes a picture whose three channels are equal (a spectrogram's
-grey scale) as ONE channel — a PNG mode ``L``, a third of the pixels to compress (measured on 60
-spectrogram pictures of 1024 x 1024: 27.6 ms and 0.80 MB a picture as RGB, 12.5 ms and 0.52 MB grey). Every
+**Grey pictures.** ``image_mode: grey`` writes a picture whose three channels are equal (a grey
+scale) as ONE channel — a PNG mode ``L``, a third of the pixels to compress (measured on 60
+grey pictures of 1024 x 1024: 27.6 ms and 0.80 MB a picture as RGB, 12.5 ms and 0.52 MB grey). Every
 reader of the folder turns it back into the same three channels: RF-DETR's YOLO reader and this
 package's source call ``convert("RGB")``, Ultralytics reads with OpenCV's colour flag — so ``data.yaml``
 keeps ``channels: 3``, what the model sees. A picture whose channels differ is refused, never reduced.
@@ -107,7 +107,7 @@ from confluid import configurable
 from loggair import get_logger
 from PIL import Image
 from recordstream import Boxes, Label, Record, item_data
-from recordstream.storage.base import DatasetStorage
+from recordstream.storage.base import DatasetStorage, size_text
 
 logger = get_logger(__name__)
 
@@ -422,10 +422,10 @@ def _jsonable_metadata(metadata: Any, *, max_array_elems: int = _MAX_META_ARRAY_
     """Best-effort JSON-friendly conversion of a record's metadata payload — NEVER raises.
 
     Source metadata can carry values ``json.dumps`` cannot encode: NumPy/torch arrays and **complex**
-    IQ samples — a step upstream may keep a whole complex signal in the metadata. So this:
+    samples — a step upstream may keep a whole complex signal in the metadata. So this:
       * converts a ``complex`` scalar to a string (JSON has no complex type);
       * summarises a LARGE array (> ``max_array_elems``) as ``<array shape=… dtype=…>`` — a 1.2M-element
-        complex IQ array must not be dumped verbatim into every per-image label JSON (bloat AND the
+        complex array must not be dumped verbatim into every per-image label JSON (bloat AND the
         un-encodable complex values that crashed the sink);
       * lists a SMALL array element-wise and RECURSES, so nested complex / NumPy scalars from
         ``.tolist()`` are sanitised too (the bug: the old code returned ``.tolist()`` un-recursed, so
@@ -465,15 +465,6 @@ def _jsonable_metadata(metadata: Any, *, max_array_elems: int = _MAX_META_ARRAY_
     return str(metadata)
 
 
-def _size_text(size: float) -> str:
-    """A byte count as ``du -sh`` writes it (``310.0K``, ``1.2G``)."""
-    for unit in ("B", "K", "M", "G"):
-        if size < 1024:
-            return f"{size:.0f}{unit}" if unit == "B" else f"{size:.1f}{unit}"
-        size /= 1024
-    return f"{size:.1f}T"
-
-
 # category="sink": listed among the sinks of a graph editor's catalogue, and wired into DatasetProcessor.sink.
 @configurable(category="sink")
 class YoloSink(DatasetStorage):
@@ -506,7 +497,7 @@ class YoloSink(DatasetStorage):
         facts: Record entries whose DISTINCT values are listed in ``data.yaml`` under ``facts``
             (``[scale]``: the picture scales a folder holds — a merge of mixed scales is allowed and
             recorded, never refused). Every record's entries ride ``metadata.jsonl`` regardless.
-        image_format: ``"png"`` (lossless, default — spectrogram detail quantises poorly under JPEG) or ``"jpg"``.
+        image_format: ``"png"`` (lossless, default — fine detail quantises poorly under JPEG) or ``"jpg"``.
         jpeg_quality: PIL JPEG quality (1-95); ignored for PNG.
         index_padding: Zero-padding width for the per-split sequential filenames (``6`` → ``000000.png``).
         split_in_name: ``True`` puts the split in front of every file name (``train_000000.png``, its label
@@ -792,7 +783,7 @@ class YoloSink(DatasetStorage):
             if folder.exists():
                 files = [path for path in folder.rglob("*") if path.is_file()]
                 count = f"{len(files)} file" + ("" if len(files) == 1 else "s")
-                lines.append(f"delete {folder} ({count}, {_size_text(sum(path.stat().st_size for path in files))})")
+                lines.append(f"delete {folder} ({count}, {size_text(sum(path.stat().st_size for path in files))})")
         return lines
 
     def _images_rel(self) -> str:

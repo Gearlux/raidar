@@ -777,8 +777,8 @@ never written again, every remap starts from it, no line is dropped or moved, re
 ## 17. A validation set of every piece is a source, not a step
 
 **Context.** §12's cut gives one piece a picture: a random one for training, the middle one for validation. On
-pictures much larger than the piece the middle one is a small, fixed sample: spectrogram pictures of 100 ms radio
-windows (819 x 19 530 px, 819 px pieces) held 262 of their 5 124 validation boxes there, and a class whose bursts
+pictures much larger than the piece the middle one is a small, fixed sample: very wide pictures
+(819 x 19 530 px, 819 px pieces) held 262 of their 5 124 validation boxes there, and a class whose bursts
 missed the middle stretch read AP 0 on its one box while the model found 92 % of its boxes over the whole windows. The
 best checkpoint and early stopping were chosen on that sample.
 

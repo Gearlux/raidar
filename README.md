@@ -399,7 +399,7 @@ ops:
 ```
 
 A box `[2, 3, 10, 9]` in a picture 30 px wide becomes `[20, 3, 28, 9]`. A record without `target` has its picture
-flipped alone. Mind what the picture shows: a left-right flip of a spectrogram swaps its frequency axis.
+flipped alone. Mind what the picture shows: a left-right flip of a picture whose axes are measurements reverses one of them.
 
 **Validate on every piece — `raidar.crop.PieceSource`.** The middle piece of a picture much larger than the piece is a
 small sample of it: on pictures 19 530 px wide cut to 819 px pieces, the middle pieces held 262 of 5 124 validation
@@ -535,8 +535,8 @@ delete ./runs/dataset/images/train (2 files, 1.4M)
 delete ./runs/dataset/labels/train (2 files, 96B)
 ```
 
-`image_mode: grey` stores a grey picture (its three channels equal, a spectrogram's grey scale) as
-ONE channel: measured on 60 spectrogram pictures of 1024 x 1024, 12.5 ms and 0.52 MB a picture
+`image_mode: grey` stores a grey picture (its three channels equal, a grey scale) as
+ONE channel: measured on 60 grey pictures of 1024 x 1024, 12.5 ms and 0.52 MB a picture
 against 27.6 ms and 0.80 MB in RGB. The readers turn it back into the same three channels — RF-DETR's
 YOLO reader and `YoloSource` call `convert("RGB")`, Ultralytics reads with OpenCV's colour flag — so
 `data.yaml` keeps `channels: 3`. A picture whose channels differ is refused, naming its record:
@@ -1019,11 +1019,13 @@ evaluation only scores what the records hold — the truth under `target`, the m
 | `pr.csv` | per class and `all`: precision at COCO's 101 recall points, at `iou_threshold` |
 | `outcomes.csv` | every box, truth and predicted, a row per stretch of confidence it keeps one outcome over: `from`, `to`, the `outcome`, and the box it was paired with (`pair`, `paired_class`, `iou`) — a predicted box has no row above its score; with `recall_by` a truth box also lists its `value` and `band` |
 | `records.csv` | every record's id (the `record` of `outcomes.csv`) and the file it was read from, its `file` entry (the setting `file`; blank when the record names none) |
-| `recall_by.csv` | with `recall_by` set (a value every truth box carries in `Boxes.extras`, its SNR say): per confidence, class and `all`, and band of that value (`recall_edges`, else five bands of as many boxes; `none` for a box without it), the truth boxes, those found and the recall |
+| `recall_by.csv` | with `recall_by` set (a value every truth box carries in `Boxes.extras`, its area or difficulty say): per confidence, class and `all`, and band of that value (`recall_edges`, else five bands of as many boxes; `none` for a box without it), the truth boxes, those found and the recall |
 
 A truth box is *correct* when a box of its class overlaps it by `iou_threshold` (0.5), *misclassified* when only a box
 of another class does, else *missed*; a predicted box that finds nothing is a *false alarm*. A predicted box whose model names no classes
-(`Boxes.classes` empty) is named by the truth's. A second evaluation of the same set replaces the folder whole.
+(`Boxes.classes` empty) is named by the truth's. A second evaluation of the same set replaces the folder whole. The
+folder's format is matrainer's ([Evaluations](https://github.com/Gearlux/matrainer/blob/main/docs/evaluation.md)); read it back with `matrainer.evaluation.read_summary` /
+`read_table`.
 
 ## What the run record says about the model
 
