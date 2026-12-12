@@ -1,5 +1,5 @@
 # ---------------------------------------------------------------------------------------------------
-# The DETECTION workspace type's SOURCE graph raidar ships (raidar.annotation.templates()): a COCO or
+# The DETECTION workspace type's SOURCE graph raidar ships (raidar.annotaide.templates()): a COCO or
 # YOLO dataset folder as the workspace's records — the picture as `input`, its boxes as `target`, the
 # dataset's class names as the graph's class list.
 # HAND-WRITTEN: edit it in the graph editor or by hand.

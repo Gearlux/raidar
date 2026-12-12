@@ -40,7 +40,7 @@ Each runnable `raidar/<backend>_detector.py` is task hooks (here) + a matrainer 
 | `relabel.py` | `RelabelLabels` |
 | `detection_evaluation.py` | `DetectionEvaluation`: a detector scored on one set, its tables in `<run>/evaluation/<set>/` |
 | `graphs/*.model.yaml` | the flow graphs a model package is written from (package data) |
-| `annotation/` | the annotation workspace's `detection` source graph (entry point `annotaide.templates`) |
+| `annotaide/` | the annotation workspace's `detection` source graph (entry point `annotaide.templates`) |
 
 `examples/`: `train_cppe5.yaml` (every backend), `evaluate_cppe5.yaml`, `sweep/`, `merge_yolo.yaml`, `relabel.yaml`,
 `package_torchvision.yaml`, `package_rfdetr.yaml`, `package_huggingface.yaml`. Docs: `docs/architecture.md`,
@@ -362,7 +362,7 @@ Pins are in `tests/test_yolo_sink.py` unless named.
 - **`RelabelLabels` remaps BY NAME from the original it keeps on the first run** — never a remap of a remap, never a
   dropped or moved line; a YOLO line changes only its class id; a name the map leaves out is refused as
   `RelabelError`, naming file and line; `mode: restore` leaves no `.orig` behind (§16; `tests/test_relabel.py`).
-- **The annotation source graph (`raidar/annotation/`) wraps `CocoOrYoloSource`;** raidar imports nothing of the
+- **The annotation source graph (`raidar/annotaide/`) wraps `CocoOrYoloSource`;** raidar imports nothing of the
   annotation app, and its workspace checks skip where the app is not installed (§15;
   `tests/test_annotation_source.py`).
 

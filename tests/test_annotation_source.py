@@ -1,6 +1,6 @@
 """The detection workspace's SOURCE graph raidar ships — a COCO or YOLO dataset loaded by its settings (2026-10-16).
 
-``raidar.annotation.templates()`` hands the annotation workspace's ``detection`` type one graph, ``source``: a
+``raidar.annotaide.templates()`` hands the annotation workspace's ``detection`` type one graph, ``source``: a
 :class:`~raidar.coco_or_yolo_source.CocoOrYoloSource` into the records stream, its class names the graph's class
 list. Its ``app:`` block asks for the source's folder, split and labels, and names the words ``tools ▾`` lists it
 by — so a person loads a dataset from that menu, its settings form only, without drawing a graph.
@@ -23,7 +23,7 @@ from recordstream import Record
 from recordstream.ops.contract import GraphContract
 from recordstream.record_id import record_ids
 
-from raidar.annotation import SOURCE_GRAPH, TOOLS_WORDS, templates
+from raidar.annotaide import SOURCE_GRAPH, TOOLS_WORDS, templates
 from raidar.coco_or_yolo_source import CocoOrYoloSource
 from raidar.yolo_sink import YoloSink
 

@@ -713,7 +713,7 @@ recording(s), 33 class(es)`, six named boxes on the first).
 - Every reader (`YoloSource`, `CocoSource`, `CocoOrYoloSource`) DECLARES `class_names`, so a graph's class list is
   the source itself (`classes: !ref:dataset`), not a list typed or evaluated by an editor.
 - raidar ships the workspace's `detection` source graph wrapping `CocoOrYoloSource`
-  (`raidar/annotation/coco_or_yolo_dataset_source.yaml`): three settings (folder, split, labels) and a `tools:` line
+  (`raidar/annotaide/coco_or_yolo_dataset_source.yaml`): three settings (folder, split, labels) and a `tools:` line
   the workspace lists in its tools menu, which opens those settings.
 - Every folder refusal is a `DatasetFolderError`, a `ValueError`: the workspace reports a `ValueError` from a source
   as a wrong setting, and anything else escapes its sync.
@@ -1093,7 +1093,7 @@ file is how a picture of background is written.
 - `YoloSink`: a record with boxes writes its lines; a record whose `target` holds no boxes writes an empty label
   file; a record without `target` writes its picture alone — no label file, and no `label` in its `metadata.jsonl`
   row.
-- The annotation source graph (`raidar/annotation/coco_or_yolo_dataset_source.yaml`) requires only the picture and
+- The annotation source graph (`raidar/annotaide/coco_or_yolo_dataset_source.yaml`) requires only the picture and
   declares `optional_records: {target: Boxes}`.
 
 **Consequences.** A reader counts and filters the pictures still to label with what recordstream already has: a

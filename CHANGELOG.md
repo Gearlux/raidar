@@ -37,6 +37,9 @@ All notable changes to this project are documented here. The format follows
   `weights` with `train_config.resume` (which carries a run on) is refused.
 
 ### Changed
+- **The annotation workspace's source graph is `raidar.annotaide`**, the module named after the app that reads it
+  (its `annotaide.templates` entry point): `from raidar.annotaide import templates`. An editable install is made
+  again (`aisland setup`) so the entry point names it.
 - **A picture without a label file is not labelled, and reads without a `target`.** `YoloSource` gave such a
   picture a `target` of no boxes, the same as a picture whose label file is empty, so "nobody looked yet" and
   "looked, nothing there" could not be told apart. Now a label file is the mark: with lines it is the picture's

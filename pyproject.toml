@@ -203,9 +203,9 @@ raidar = "raidar.lowering"
 
 # ANNOTATION WORKSPACE: an annotation workspace scans this group for `templates()` — the graphs a domain ships
 # per workspace type. raidar ships the `detection` type's source: a COCO or YOLO dataset loaded by its settings
-# (raidar/annotation/). raidar imports nothing of the workspace. Reinstall the editable after a change, as above.
+# (raidar/annotaide/). raidar imports nothing of the workspace. Reinstall the editable after a change, as above.
 [project.entry-points."annotaide.templates"]
-raidar = "raidar.annotation"
+raidar = "raidar.annotaide"
 
 [project.entry-points."confluid.configurables"]
 raidar-lightning = "raidar.lightning_detector"
@@ -244,8 +244,8 @@ include = ["raidar*"]
 
 [tool.setuptools.package-data]
 raidar = ["py.typed"]
-# The annotation workspace's graphs are YAML documents beside raidar/annotation/__init__.py.
-"raidar.annotation" = ["*.yaml"]
+# The annotation workspace's graphs are YAML documents beside raidar/annotaide/__init__.py.
+"raidar.annotaide" = ["*.yaml"]
 # The flow graphs a model package is written from (raidar/graphs/).
 "raidar.graphs" = ["*.yaml"]
 
