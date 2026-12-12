@@ -1,0 +1,27 @@
+# ---------------------------------------------------------------------------------------------------
+# The DETECTION workspace type's SINK graph raidar ships (raidar.annotaide.templates()): what `update`
+# runs. The boxes a person drew or changed go into the label files of the COCO or YOLO folder the
+# picture was read from, IN PLACE — no copy of the old labels is kept.
+# HAND-WRITTEN: edit it in the graph editor or by hand.
+# ---------------------------------------------------------------------------------------------------
+stream:
+  _target_: Stream
+  ops:
+  - _ref_: record_contract
+record_contract:
+  _target_: RecordContract
+  fields:
+    input: Image   # no `target`: a picture nobody labelled, and nobody drew on, carries none
+  name: detection sink output
+sink:
+  _target_: LabelUpdateSink
+dataset_processor:
+  _target_: DatasetProcessor
+  workers: 1   # a label file is small: starting processes would take longer than the write
+  stream:
+    _ref_: stream
+  sink:
+    _ref_: sink
+app:
+  inputs: []
+  outputs: [DatasetProcessor]

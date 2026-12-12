@@ -1123,3 +1123,41 @@ a label file never reads as an empty `target`, a record without `target` never w
 here" stays an empty set, never a type — pins `tests/test_yolo_source.py::TestAPictureNotLabelled`,
 `tests/test_yolo_sink.py::test_a_record_without_a_target_writes_its_picture_and_no_label_file`,
 `tests/test_annotation_source.py::test_a_picture_not_labelled_yet_is_delivered_without_a_target`.
+
+## 23. Boxes are written back into the label files they came from
+
+**Context.** In the annotation workspace a person could open a YOLO or COCO folder, draw on a picture and have nowhere
+to save it: the boxes stayed in the workspace's own file, and the folder a training reads still said what it said
+before. `YoloSink` is no answer: it writes a NEW folder, every picture again, from records that carry everything.
+
+**Decision.** `LabelUpdateSink`, an `AnnotationStorage`: it writes a record's boxes into the files the record names as
+its source (`yolo_source`, `coco_source`), and nothing else.
+
+- **In place, no copy.** The label files are what a person is editing; a second set beside them would be two truths.
+- **Both kinds where both are there.** A folder `YoloSink` wrote with a COCO sidecar holds the same boxes twice, and a
+  reader is free to take either.
+- **Only what changed.** A record whose boxes are the file's own is not written. In a picture that is, a box found
+  again keeps its line or its annotation whole — a YOLO line may be an outline, a COCO annotation may carry an area,
+  a score or a note the record never had — and a box given another class keeps all but its class.
+- **Checked first, written last.** A record is checked when it comes and the files are written in `flush()`, each whole
+  and moved over the old one. One refused record leaves every file as it was.
+- **Refused:** a class the folder does not name, boxes on a picture of another size than its file's, a record that
+  names no label file, and a folder `RelabelLabels` changed: its labels are made from the kept originals (§16), so a
+  box written into them would be gone at the next relabelling.
+
+**Consequences.** A reader already open must see what was written: `YoloSource` opens a label file on every read, and
+`CocoSource` now reads its one file again when the file changed on disk. A picture nobody labelled gets its first
+label file from here, empty when a person found nothing (§22). An annotation's number in the COCO file is the next
+free one; the numbers of the others do not move.
+
+**Example.** `b.txt` holds an outline of class 0 and a box of class 1; a person deletes the box and draws another:
+
+| before | after |
+|---|---|
+| `0 0.1 0.1 0.3 0.1 0.2 0.4` | `0 0.1 0.1 0.3 0.1 0.2 0.4` |
+| `1 0.5 0.5 0.1 0.1` | `1 0.800000 0.800000 0.100000 0.100000` |
+
+**What you may change.** How near a box must lie to be the file's own (`SAME_BOX_PX`), and which other layouts are
+written. What must hold: an untouched box keeps its line, a refused record changes no file, and both kinds of labels
+of one folder say the same afterwards — pins `tests/test_label_update_sink.py`,
+`tests/test_annotation_source.py::TestInTheAnnotationWorkspace`.

@@ -723,6 +723,20 @@ dataset.folder: $DATA_ROOT/signal_detection/pictures/d
 dataset.split: val
 ```
 
+**update** (F5) writes what you drew, moved, relabelled or deleted into the folder's own label files — the picture's
+`labels/<split>/<name>.txt`, and the COCO file too where the folder holds one, so both keep saying the same. Only
+pictures whose boxes changed are written, in place: **no copy of the labels is kept**. A box you did not touch keeps
+its line as it was, its drawn outline included. Deleting every box leaves an empty `.txt`: looked at, nothing there.
+Before anything is written every changed picture is checked, and one that cannot be saved stops the update with every
+file as it was: a class the folder does not name, boxes on a picture of another size, or a folder whose classes were
+changed with `raidar.relabel.RelabelLabels` (restore it first). The sink is `raidar.label_update_sink.LabelUpdateSink`:
+
+```text
+a box 100,200 - 300,400 of class "drone" on a.png (1000 x 800)
+labels/train/a.txt          0 0.200000 0.375000 0.200000 0.250000
+_annotations.coco.json      {"bbox": [100, 200, 200, 200], "category_id": 0, ...}
+```
+
 Nothing is loaded until a folder is chosen. The graph stays a graph: **graphs… → source** opens it on the canvas,
 to put ops after the dataset or another source in its place.
 

@@ -43,6 +43,12 @@ def _rings(segmentation: Any) -> List[List[List[float]]]:
     ]
 
 
+def _stamp(file: Path) -> Tuple[int, int, int]:
+    """What tells one writing of ``file`` from the next: its time, its size and which file it is."""
+    stat = file.stat()
+    return stat.st_mtime_ns, stat.st_size, stat.st_ino
+
+
 @configurable(category="source")
 class CocoSource:
     """Read one split of a COCO dataset folder as records of ``image`` + ``target``.
@@ -72,6 +78,7 @@ class CocoSource:
         self.image_key = image_key
         self.target_key = target_key
         self._keys: Optional[List[str]] = None
+        self._read_at: Optional[Tuple[int, int, int]] = None  # the file as it was when it was read
         self._resolved: Optional[
             Tuple[Path, Path, List[Dict[str, Any]], Dict[int, List[Dict[str, Any]]], Dict[int, int], List[str]]
         ] = None
@@ -112,9 +119,11 @@ class CocoSource:
     def _resolve(
         self,
     ) -> Tuple[Path, Path, List[Dict[str, Any]], Dict[int, List[Dict[str, Any]]], Dict[int, int], List[str]]:
-        """``(root, file, images, annotations by image id, category id → label, class names)`` — read once."""
-        if self._resolved is not None:
+        """``(root, file, images, annotations by image id, category id → label, class names)`` — read once,
+        and again when the file was written since (an annotation workspace saves into it while it is read)."""
+        if self._resolved is not None and _stamp(self._resolved[1]) == self._read_at:
             return self._resolved
+        self._keys = None
         root = self._root()
         file = self.annotation_file()
         if file is None:
@@ -122,6 +131,7 @@ class CocoSource:
                 f"CocoSource: {root} has no COCO file for split {self.split!r} (looked for "
                 f"{self.split}/{RFDETR_FILE}, annotations/{self.split}.json, annotations/instances_{self.split}*.json)"
             )
+        self._read_at = _stamp(file)
         document = json.loads(file.read_text())
         categories = sorted(document.get("categories") or [], key=lambda category: int(category["id"]))
         labels = {int(category["id"]): index for index, category in enumerate(categories)}

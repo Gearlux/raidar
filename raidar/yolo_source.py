@@ -40,6 +40,20 @@ def _names_of(data: Dict[str, Any], path: Path) -> Dict[int, str]:
     raise ValueError(f"YoloSource: {path} carries no usable 'names' (a mapping id -> name, or a list)")
 
 
+def data_file(root: Path) -> Optional[Path]:
+    """The folder's ``data.yaml`` (or ``.yml``), or ``None``."""
+    return next((root / name for name in _DATA_FILES if (root / name).is_file()), None)
+
+
+def split_folders(root: Path, split: str) -> Optional[Tuple[Path, Path]]:
+    """``(pictures, label files)`` of a split, in whichever layout holds its pictures; ``None`` in neither."""
+    layouts = (
+        (root / "images" / split, root / "labels" / split),
+        (root / split / "images", root / split / "labels"),
+    )
+    return next(((images, labels) for images, labels in layouts if images.is_dir()), None)
+
+
 def _parse_label_line(
     line: str, width: int, height: int
 ) -> Optional[Tuple[int, List[float], Optional[List[List[float]]]]]:
@@ -136,15 +150,11 @@ class YoloSource:
         root = Path(self.root).expanduser().resolve()
         if not root.is_dir():
             raise FileNotFoundError(f"YoloSource: {root} is not a folder")
-        data_file = next((root / name for name in _DATA_FILES if (root / name).is_file()), None)
-        if data_file is None:
+        names_file = data_file(root)
+        if names_file is None:
             raise FileNotFoundError(f"YoloSource: {root} holds no data.yaml")
-        names = _names_of(yaml.safe_load(data_file.read_text()) or {}, data_file)
-        layouts = (
-            (root / "images" / self.split, root / "labels" / self.split),
-            (root / self.split / "images", root / self.split / "labels"),
-        )
-        found = next(((i, l) for i, l in layouts if i.is_dir()), None)
+        names = _names_of(yaml.safe_load(names_file.read_text()) or {}, names_file)
+        found = split_folders(root, self.split)
         if found is None:
             raise FileNotFoundError(
                 f"YoloSource: {root} has no split {self.split!r} (neither images/{self.split} nor {self.split}/images)"

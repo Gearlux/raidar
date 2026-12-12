@@ -37,10 +37,11 @@ Each runnable `raidar/<backend>_detector.py` is task hooks (here) + a matrainer 
 | `fcos/` | `spec.py`, five implementations (`torch_fcos`, `keras_fcos`, `tensorflow_fcos`, `flax_fcos`, `mlx_fcos`), `targets.py` (`FcosTargets`) |
 | `_keras.py`, `_tensorflow.py` | the one door to keras / tensorflow |
 | `yolo_sink.py`, `yolo_source.py`, `coco_source.py`, `coco_or_yolo_source.py` | the dataset folder writer and its readers |
+| `label_update_sink.py` | `LabelUpdateSink`: a picture's boxes written back into the label files it was read from |
 | `relabel.py` | `RelabelLabels` |
 | `detection_evaluation.py` | `DetectionEvaluation`: a detector scored on one set, its tables in `<run>/evaluation/<set>/` |
 | `graphs/*.model.yaml` | the flow graphs a model package is written from (package data) |
-| `annotaide/` | the annotation workspace's `detection` source graph (entry point `annotaide.templates`) |
+| `annotaide/` | the annotation workspace's `detection` source and sink graphs (entry point `annotaide.templates`) |
 
 `examples/`: `train_cppe5.yaml` (every backend), `evaluate_cppe5.yaml`, `sweep/`, `merge_yolo.yaml`, `relabel.yaml`,
 `package_torchvision.yaml`, `package_rfdetr.yaml`, `package_huggingface.yaml`. Docs: `docs/architecture.md`,
@@ -71,7 +72,7 @@ Each is a record of `docs/architecture.md`, by number.
   validation set of every piece is a source.
 - Dataset folders: §9 one bridged ring per instance, one label form per split · §15 a folder read whichever way it is
   labelled · §16 relabelling starts from the kept original · §22 a label file is the mark that a picture was looked
-  at.
+  at · §23 boxes are written back into the label files they came from.
 - Evaluation: §21 an evaluation scores what a stream predicted and writes its tables beside the run.
 
 ## Rules
@@ -353,6 +354,14 @@ Pins are in `tests/test_yolo_sink.py` unless named.
   `::test_a_record_without_a_target_writes_its_picture_and_no_label_file`,
   `tests/test_yolo_source.py::TestAPictureNotLabelled`,
   `tests/test_annotation_source.py::test_a_picture_not_labelled_yet_is_delivered_without_a_target`).
+- **`LabelUpdateSink` changes only what a person changed, in every kind of label the folder holds (§23):** a box found
+  again in the file keeps its line or its annotation whole, another class changes the class alone, no boxes left is
+  an EMPTY label file. Everything is checked as the records come and written in `flush()`, each file whole and moved
+  over the old one: a refused record leaves every file as it was. A folder `RelabelLabels` changed is refused. A
+  layout a reader learns, the sink learns in the same change, through `data_file` / `split_folders`
+  (`tests/test_label_update_sink.py`).
+- **`CocoSource` reads its file again once it changed on disk**, so a reader already open says the boxes just written
+  (`tests/test_label_update_sink.py::test_a_reader_already_open_reads_the_boxes_written`).
 - **`CocoSource` numbers labels by the categories' ORDER sorted by id, never by the ids;** two candidate files are
   refused, naming both. Every reader DECLARES `class_names` (§15; `tests/test_coco_source.py`,
   `tests/test_yolo_source.py::TestTheVocabulary`).
@@ -362,7 +371,8 @@ Pins are in `tests/test_yolo_sink.py` unless named.
 - **`RelabelLabels` remaps BY NAME from the original it keeps on the first run** — never a remap of a remap, never a
   dropped or moved line; a YOLO line changes only its class id; a name the map leaves out is refused as
   `RelabelError`, naming file and line; `mode: restore` leaves no `.orig` behind (§16; `tests/test_relabel.py`).
-- **The annotation source graph (`raidar/annotaide/`) wraps `CocoOrYoloSource`;** raidar imports nothing of the
+- **The annotation source graph (`raidar/annotaide/`) wraps `CocoOrYoloSource`, the sink graph `LabelUpdateSink`,** its
+  contract asking for the picture alone, so another package's sink for its own records is not taken; raidar imports nothing of the
   annotation app, and its workspace checks skip where the app is not installed (§15;
   `tests/test_annotation_source.py`).
 

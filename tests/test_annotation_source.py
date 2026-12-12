@@ -23,7 +23,7 @@ from recordstream import Record
 from recordstream.ops.contract import GraphContract
 from recordstream.record_id import record_ids
 
-from raidar.annotaide import SOURCE_GRAPH, TOOLS_WORDS, templates
+from raidar.annotaide import SINK_GRAPH, SOURCE_GRAPH, TOOLS_WORDS, templates
 from raidar.coco_or_yolo_source import CocoOrYoloSource
 from raidar.yolo_sink import YoloSink
 
@@ -49,9 +49,9 @@ def _dataset(root: Path, split: str = "val", count: int = 2) -> Path:
 
 
 class TestTheShippedGraph:
-    def test_the_detection_type_gets_one_source_graph(self) -> None:
-        assert templates() == {"detection": {"source": SOURCE_GRAPH}}
-        assert SOURCE_GRAPH.is_file() and SOURCE_GRAPH.suffix == ".yaml"
+    def test_the_detection_type_gets_a_source_and_a_sink_graph(self) -> None:
+        assert templates() == {"detection": {"source": SOURCE_GRAPH, "sink": SINK_GRAPH}}
+        assert all(graph.is_file() and graph.suffix == ".yaml" for graph in (SOURCE_GRAPH, SINK_GRAPH))
 
     def test_its_settings_are_the_sources_folder_split_and_labels_and_tools_lists_it(self) -> None:
         app = load(SOURCE_GRAPH.read_text())["app"]
@@ -118,6 +118,33 @@ class TestInTheAnnotationWorkspace:
         assert ids == list(record_ids(CocoOrYoloSource(folder=str(folder), split="val")))
         (overlay,) = workspace.box_overlays(ids[0])
         assert overlay["key"] == "target" and [box["name"] for box in overlay["boxes"]] == ["LTE"]
+
+    def test_update_writes_the_boxes_drawn_into_the_folders_own_label_files(
+        self, workspace: Any, tmp_path: Path
+    ) -> None:
+        folder = _dataset(tmp_path / "d", count=3)
+        labels = folder / "val" / "labels"
+        (labels / "000001.txt").unlink()  # not labelled yet
+        untouched = (labels / "000002.txt").read_bytes()
+        workspace.settings_file("source").write_text(f"dataset.folder: {folder}\ndataset.split: val\n")
+        assert workspace.sync_source_graph()["status"] == "applied"
+        first, second, third = [row["id"] for row in workspace.listing(limit=10)["recordings"]]
+        # The canvas counts y upwards: rows 8 to 24 of a picture 32 high are drawn at y 8 to 24 from its foot.
+        workspace.edit_boxes(second, [{"x0": 12.0, "y0": 4.0, "x1": 36.0, "y1": 20.0, "label": 0}])
+        workspace.edit_boxes(first, [])
+        result = workspace.update(confirmed=True)
+        assert sorted(result["committed"]) == sorted([first, second])
+        assert workspace.box_edits == {}
+        assert (labels / "000000.txt").read_text() == ""
+        assert (labels / "000001.txt").read_text() == "0 0.500000 0.625000 0.500000 0.500000"
+        assert (labels / "000002.txt").read_bytes() == untouched
+        for split_labels in ("yolo", "coco"):
+            after = CocoOrYoloSource(folder=str(folder), split="val", labels=split_labels)  # type: ignore[arg-type]
+            assert np.asarray(after[1]["target"].boxes).tolist() == [[12.0, 12.0, 36.0, 28.0]], split_labels
+        # The page shows what the file says now, without reading the dataset again.
+        (overlay,) = workspace.box_overlays(second)
+        assert [box["name"] for box in overlay["boxes"]] == ["5GNR"] and not overlay.get("edited")
+        assert workspace.box_overlays(first)[0]["boxes"] == []
 
     def test_CON_a_folder_holding_no_dataset_is_reported_and_lists_nothing(
         self, workspace: Any, tmp_path: Path

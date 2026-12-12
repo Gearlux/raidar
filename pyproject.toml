@@ -235,6 +235,7 @@ raidar-yolo-sink = "raidar.yolo_sink"
 raidar-yolo-source = "raidar.yolo_source"   # the folder reader beside the sink (merging = read + append)
 raidar-coco-source = "raidar.coco_source"   # the COCO twin of the YOLO reader
 raidar-coco-or-yolo-source = "raidar.coco_or_yolo_source"   # a dataset folder read whichever way it is labelled
+raidar-label-update-sink = "raidar.label_update_sink"   # LabelUpdateSink: drawn boxes written back into a dataset folder's own label files
 raidar-relabel = "raidar.relabel"   # RelabelLabels: a YOLO/COCO folder's classes remapped by name from its kept original
 raidar-detection-evaluation = "raidar.detection_evaluation"   # DetectionEvaluation: a detector scored on one set, its tables in <run>/evaluation/<set>/
 
