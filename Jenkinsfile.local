@@ -7,7 +7,7 @@
 
 // A long stage's time limit, in minutes: past it the stage fails naming itself and the limit, so one hung test
 // never holds the nightly orchestrator. An abort by hand before the limit stays an abort. The limits: STAGE_LIMITS
-// in aisland/services/jenkins.py.
+// in aisland/ci/ci_scaffold.py.
 def limited(String stage, int minutes, Closure body) {
     long started = System.currentTimeMillis()
     try {
@@ -18,7 +18,7 @@ def limited(String stage, int minutes, Closure body) {
         if (System.currentTimeMillis() - started < minutes * 60000L) {
             throw interrupted
         }
-        error("${stage} timed out after ${minutes} min - its limit in Jenkinsfile.local (STAGE_LIMITS in aisland/services/jenkins.py)")
+        error("${stage} timed out after ${minutes} min - its limit in Jenkinsfile.local (STAGE_LIMITS in aisland/ci/ci_scaffold.py)")
     }
 }
 
@@ -47,17 +47,18 @@ pipeline {
         VENV_PATH = "${env.WORKSPACE_ROOT}/.venv"
         VENV_BIN = "${VENV_PATH}/bin"
         FORCE_JAVASCRIPT_ACTIONS_TO_NODE24 = 'true'
+        PYTHONUTF8 = '1'
     }
 
     stages {
         stage('Initialize') {
             steps {
                 echo 'Validating Environment...'
-                sh "${VENV_BIN}/python3 --version"
+                sh "'${VENV_BIN}'/python3 --version"
                 // This pipeline installs nothing: it tests the checkout against the workspace venv
                 // exactly as `aisland setup` left it. A missing dependency means `aisland setup`
                 // has not run since it was added — run it, never an install step here.
-                sh """${VENV_BIN}/python3 -P - 'raidar' "${env.WORKSPACE_ROOT}/raidar" <<'PY'
+                sh """'${VENV_BIN}'/python3 -P - 'raidar' "${env.WORKSPACE_ROOT}/raidar" <<'PY'
 import importlib.metadata, json, pathlib, sys
 dist, checkout = sys.argv[1], pathlib.Path(sys.argv[2]).resolve()
 try:
@@ -81,10 +82,10 @@ PY"""
                             sh "rm -f black-diff.txt black-checkstyle.xml"
                             def targets = sh(script: "for d in raidar tests examples; do if [ -d \"\$d\" ] && find \"\$d\" -name '*.py' | grep -q .; then printf \"%s \" \"\$d\"; fi; done || true", returnStdout: true).trim()
                             if (targets) {
-                                def exitCode = sh(script: "bash -c 'set -o pipefail; ${VENV_BIN}/black --check --diff ${targets} 2>&1 | tee black-diff.txt'", returnStatus: true)
+                                def exitCode = sh(script: "bash -c 'set -o pipefail; \"${VENV_BIN}\"/black --check --diff ${targets} 2>&1 | tee black-diff.txt'", returnStatus: true)
 
                                 // Generate checkstyle report
-                                sh """${VENV_BIN}/python3 -c "
+                                sh """'${VENV_BIN}'/python3 -c "
 import sys, os
 if not os.path.exists('black-diff.txt'): sys.exit(0)
 lines = open('black-diff.txt').readlines()
@@ -130,10 +131,10 @@ with open('black-checkstyle.xml', 'w') as f:
                             sh "rm -f isort-diff.txt isort-checkstyle.xml"
                             def targets = sh(script: "for d in raidar tests examples; do if [ -d \"\$d\" ] && find \"\$d\" -name '*.py' | grep -q .; then printf \"%s \" \"\$d\"; fi; done || true", returnStdout: true).trim()
                             if (targets) {
-                                def exitCode = sh(script: "bash -c 'set -o pipefail; ${VENV_BIN}/isort --check-only --diff ${targets} 2>&1 | tee isort-diff.txt'", returnStatus: true)
+                                def exitCode = sh(script: "bash -c 'set -o pipefail; \"${VENV_BIN}\"/isort --check-only --diff ${targets} 2>&1 | tee isort-diff.txt'", returnStatus: true)
 
                                 // Generate checkstyle report
-                                sh """${VENV_BIN}/python3 -c "
+                                sh """'${VENV_BIN}'/python3 -c "
 import sys, os
 if not os.path.exists('isort-diff.txt'): sys.exit(0)
 lines = open('isort-diff.txt').readlines()
@@ -179,7 +180,7 @@ with open('isort-checkstyle.xml', 'w') as f:
                             sh "rm -f flake8.txt"
                             def targets = sh(script: "for d in raidar tests examples; do if [ -d \"\$d\" ] && find \"\$d\" -name '*.py' | grep -q .; then printf \"%s \" \"\$d\"; fi; done || true", returnStdout: true).trim()
                             if (targets) {
-                                sh "${VENV_BIN}/flake8 ${targets} --tee --output-file=flake8.txt"
+                                sh "'${VENV_BIN}'/flake8 ${targets} --tee --output-file=flake8.txt"
                             } else {
                                 echo "No python files found for Flake8. Skipping."
                             }
@@ -206,7 +207,7 @@ with open('isort-checkstyle.xml', 'w') as f:
                             // Run from workspace root so root mypy.ini is picked up and cross-project imports resolve.
                             // tee streams errors to the Jenkins console; pipefail ensures mypy's exit code (not tee's) propagates
                             // so the stage fails visibly when types break.
-                            def exitCode = sh(script: "bash -c 'set -o pipefail; cd ${env.WORKSPACE_ROOT} && ${VENV_BIN}/mypy raidar 2>&1 | tee ${env.WORKSPACE_ROOT}/raidar/mypy.txt'", returnStatus: true)
+                            def exitCode = sh(script: "bash -c 'set -o pipefail; cd \"${env.WORKSPACE_ROOT}\" && \"${VENV_BIN}\"/mypy raidar 2>&1 | tee \"${env.WORKSPACE_ROOT}/raidar/mypy.txt\"'", returnStatus: true)
                             if (exitCode != 0) {
                                 if (params.REPORT_ALL_WARNINGS) {
                                     unstable("Mypy found type errors. See console output above and Mypy report.")
@@ -239,7 +240,7 @@ with open('isort-checkstyle.xml', 'w') as f:
                     sh 'rm -f test-report.xml coverage.xml'
                     script {
                         if (fileExists('tests') && sh(script: "find tests -name '*.py' | grep -q .", returnStatus: true) == 0) {
-                            sh "${VENV_BIN}/pytest tests -m 'not slow' --junitxml=test-report.xml --cov=raidar --cov-branch --cov-report=xml:coverage.xml --cov-report=term"
+                            sh "'${VENV_BIN}'/pytest tests -m 'not slow' --junitxml=test-report.xml --cov=raidar --cov-branch --cov-report=xml:coverage.xml --cov-report=term"
                         } else {
                             echo "No tests found in 'tests' directory. Skipping."
                         }
@@ -273,7 +274,7 @@ with open('isort-checkstyle.xml', 'w') as f:
                     sh 'rm -f slow-test-report.xml'
                     script {
                         // 5 = the marker is registered but nothing is currently marked — valid, not a failure.
-                        def rc = sh(script: "${VENV_BIN}/pytest tests -m slow --junitxml=slow-test-report.xml", returnStatus: true)
+                        def rc = sh(script: "'${VENV_BIN}'/pytest tests -m slow --junitxml=slow-test-report.xml", returnStatus: true)
                         if (rc != 0 && rc != 5) {
                             error("Slow tests failed (exit ${rc}).")
                         }
@@ -299,7 +300,7 @@ with open('isort-checkstyle.xml', 'w') as f:
                         for f in examples/*.py; do
                             if [ -f "$f" ]; then
                                 echo "Verifying $f..."
-                                ${VENV_BIN}/python3 "$f"
+                                "${VENV_BIN}"/python3 "$f"
                             fi
                         done
                         # Directory examples opt in by shipping a run.py entry point;
@@ -308,7 +309,7 @@ with open('isort-checkstyle.xml', 'w') as f:
                         for f in examples/*/run.py; do
                             if [ -f "$f" ]; then
                                 echo "Verifying $f..."
-                                ${VENV_BIN}/python3 "$f"
+                                "${VENV_BIN}"/python3 "$f"
                             fi
                         done
                     '''
@@ -331,7 +332,7 @@ with open('isort-checkstyle.xml', 'w') as f:
                             [ -f "$nb" ] || continue
                             found=1
                             echo "Executing $nb..."
-                            ${VENV_BIN}/jupyter nbconvert --to notebook --execute \
+                            "${VENV_BIN}"/jupyter nbconvert --to notebook --execute \
                                 --output "/tmp/$(basename "$nb" .ipynb)-ci.ipynb" \
                                 "$nb"
                         done
