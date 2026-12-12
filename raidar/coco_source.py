@@ -26,7 +26,7 @@ from PIL import Image as PILImage
 from recordstream import Boxes, Image, Record
 from recordstream.items import POLYGONS
 
-from raidar.yolo_source import YoloSplit
+from raidar.yolo_source import YoloSplit, picture_ids
 
 #: The file RF-DETR's reader asks for in each split folder.
 RFDETR_FILE = "_annotations.coco.json"
@@ -71,6 +71,7 @@ class CocoSource:
         self.split: YoloSplit = split
         self.image_key = image_key
         self.target_key = target_key
+        self._keys: Optional[List[str]] = None
         self._resolved: Optional[
             Tuple[Path, Path, List[Dict[str, Any]], Dict[int, List[Dict[str, Any]]], Dict[int, int], List[str]]
         ] = None
@@ -137,6 +138,23 @@ class CocoSource:
         return list(self._resolve()[5])
 
     # -- the records ---------------------------------------------------------------------------
+
+    def record_keys(self) -> List[str]:
+        """Every record's key, in record order: its picture's path under the folder (``val/images/a.png``), looked up
+        once; a picture that is nowhere is named as the COCO file names it."""
+        root, file, images = self._resolve()[:3]
+        if self._keys is None:
+            self._keys = []
+            for name in (str(entry["file_name"]) for entry in images):
+                try:
+                    self._keys.append(self._picture(root, file, name).relative_to(root).as_posix())
+                except FileNotFoundError:
+                    self._keys.append(name)
+        return list(self._keys)
+
+    def record_ids(self) -> List[str]:
+        """Every record's id, in record order: its picture's (:func:`~raidar.yolo_source.picture_ids`)."""
+        return picture_ids(self, self._resolve()[0], self.record_keys())
 
     def __len__(self) -> int:
         return len(self._resolve()[2])

@@ -705,8 +705,9 @@ source: !class:raidar.CocoOrYoloSource
 
 A wrong folder, a split the folder lacks (`… has no split 'test' (neither images/test nor test/images)`) and an
 unset variable are refused as `raidar.coco_or_yolo_source.DatasetFolderError`, a `ValueError`. The settings are
-read on every use, so a changed folder or split is the next read's; the records are named after the folder and
-the split (`dataset_uri`: `<folder>?split=val`).
+read on every use, so a changed folder or split is the next read's. A record is named by its picture
+(`recordstream.record_id.record_ids`): `$DATA_ROOT#signal_detection/pictures/d/val/images/a.png` under a named root,
+else `<folder>?split=val#val/images/a.png` — the same name whatever pictures are added or taken away.
 
 #### Loading a dataset in the annotation workspace
 

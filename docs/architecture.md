@@ -712,6 +712,9 @@ recording(s), 33 class(es)`, six named boxes on the first).
 - `CocoOrYoloSource` picks the reader from what the folder holds; `labels` decides only when both kinds are there.
 - Every reader (`YoloSource`, `CocoSource`, `CocoOrYoloSource`) DECLARES `class_names`, so a graph's class list is
   the source itself (`classes: !ref:dataset`), not a list typed or evaluated by an editor.
+- Every reader names a record by its PICTURE (`record_keys`: `train/images/a.png`; `picture_ids`: under a named root
+  `$DATA_ROOT#…`), never by its place: what is kept by id — tags, a list of records — would name another picture
+  once one is added or taken away.
 - raidar ships the workspace's `detection` source graph wrapping `CocoOrYoloSource`
   (`raidar/annotaide/coco_or_yolo_dataset_source.yaml`): three settings (folder, split, labels) and a `tools:` line
   the workspace lists in its tools menu, which opens those settings.

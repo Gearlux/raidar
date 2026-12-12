@@ -21,7 +21,7 @@ from confluid import configurable
 from recordstream import Record
 
 from raidar.coco_source import CocoSource
-from raidar.yolo_source import _DATA_FILES, YoloSource, YoloSplit
+from raidar.yolo_source import _DATA_FILES, YoloSource, YoloSplit, picture_ids
 
 #: Which labels are read when the folder holds both.
 DatasetLabels = Literal["yolo", "coco"]
@@ -130,6 +130,14 @@ class CocoOrYoloSource:
     def dataset_uri(self) -> str:
         """``<folder>?split=<split>`` — a consumer names the records after the folder and the split (``d-val``)."""
         return f"{self.directory}?split={self.split}"
+
+    def record_keys(self) -> List[str]:
+        """Every record's key, in record order: its picture's path under the folder, however it is labelled."""
+        return self.reader.record_keys()
+
+    def record_ids(self) -> List[str]:
+        """Every record's id, in record order: its picture's (:func:`~raidar.yolo_source.picture_ids`)."""
+        return picture_ids(self, self.directory, self.record_keys())
 
     def __len__(self) -> int:
         return len(self.reader)

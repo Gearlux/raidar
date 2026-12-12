@@ -15,6 +15,7 @@ import torch
 from recordstream import Boxes
 from recordstream import Image as SFImage
 from recordstream import Record
+from recordstream.record_id import ROOT_VARS, has_record_keys, record_ids
 
 from raidar.coco_or_yolo_source import CocoOrYoloSource, DatasetFolderError
 from raidar.yolo_sink import YoloSink
@@ -77,6 +78,29 @@ class TestWhichLabelsAreRead:
 
     def test_iterating_yields_every_picture(self, tmp_path: Path) -> None:
         assert len(list(CocoOrYoloSource(folder=str(_dataset(tmp_path / "d", count=3)), split="val"))) == 3
+
+
+class TestARecordIsNamedByItsPicture:
+    @pytest.mark.parametrize("labels", ["yolo", "coco"])
+    def test_a_picture_taken_away_changes_no_other_name(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, labels: Any
+    ) -> None:
+        for name in ROOT_VARS:
+            monkeypatch.delenv(name, raising=False)
+        folder = _dataset(tmp_path / "d", count=3)
+        before = record_ids(CocoOrYoloSource(folder=str(folder), split="val", labels=labels))
+        assert len(set(before)) == 3 and has_record_keys(CocoOrYoloSource(folder=str(folder), split="val"))
+        pictures = sorted((folder / "val" / "images").iterdir())
+        assert [one.partition("#")[2] for one in before] == [f"val/images/{path.name}" for path in pictures]
+        if labels == "yolo":
+            pictures[0].unlink()
+            assert record_ids(CocoOrYoloSource(folder=str(folder), split="val")) == before[1:]
+
+    def test_a_folder_under_a_named_root_is_named_by_it(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+        folder = _dataset(tmp_path / "d", count=1)
+        [named] = record_ids(CocoOrYoloSource(folder=str(folder), split="val"))
+        assert named.startswith("$DATA_ROOT#d/val/images/")
 
 
 class TestTheSettingsAreReadOnEveryUse:

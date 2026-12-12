@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Literal, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Literal, Optional, Sequence, Tuple
 
 import numpy as np
 import yaml
@@ -22,6 +22,7 @@ from confluid import configurable
 from PIL import Image as PILImage
 from recordstream import Boxes, Image, Record
 from recordstream.items import POLYGONS
+from recordstream.record_id import dataset_part, rooted_ids
 
 #: The split folders the sink writes.
 YoloSplit = Literal["train", "val", "test"]
@@ -63,6 +64,14 @@ def _parse_label_line(
     raise ValueError(
         f"YoloSource: a label line holds {len(numbers)} numbers; 4 (a box) or an even count ≥ 6 (a polygon)"
     )
+
+
+def picture_ids(source: Any, folder: Path, keys: Sequence[str]) -> List[str]:
+    """The record ids of ``source``, whose records are the pictures ``keys`` name under ``folder``: a picture under a
+    named root is ``$NAME#<its path under the root>``, as recordstream names any file; else the source's own name and
+    the key. Never a picture's place in the folder: one taken away would give every picture after it another's name."""
+    mine = dataset_part(source) + "#"
+    return [rooted or mine + key for rooted, key in zip(rooted_ids([folder / key for key in keys]), keys)]
 
 
 @configurable(category="source")
@@ -185,6 +194,15 @@ class YoloSource:
         return self._vocabulary()
 
     # -- the records ---------------------------------------------------------------------------
+
+    def record_keys(self) -> List[str]:
+        """Every record's key, in record order: its picture's path under the folder (``train/images/a.png``)."""
+        root, files = self._resolve()[0], self._resolve()[3]
+        return [path.relative_to(root).as_posix() for path in files]
+
+    def record_ids(self) -> List[str]:
+        """Every record's id, in record order: its picture's (:func:`picture_ids`)."""
+        return picture_ids(self, self._resolve()[0], self.record_keys())
 
     def __len__(self) -> int:
         return len(self._resolve()[3])
