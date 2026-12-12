@@ -5,6 +5,14 @@
 // To regenerate:  aisland jenkins scaffold raidar --force
 // =========================================================================
 
+// One file, two jobs. `<project>.local` builds in the folders people work in, what is not committed included.
+// `<project>.committed` builds this machine's last commits, pushed or not, in the folder beside the workspace that
+// `aisland jenkins checkout` keeps. Read here, before `environment` below gives every step the folder as its workspace.
+workspaceFolder = env.WORKSPACE_ROOT
+lastCommits = env.JOB_NAME.endsWith('.committed')
+buildFolder = lastCommits ? workspaceFolder + '-committed' : workspaceFolder
+installedBy = lastCommits ? 'aisland jenkins checkout' : 'aisland setup'
+
 // A long stage's time limit, in minutes: past it the stage fails naming itself and the limit, so one hung test
 // never holds the nightly orchestrator. An abort by hand before the limit stays an abort. The limits: STAGE_LIMITS
 // in aisland/ci/ci_scaffold.py.
@@ -26,7 +34,7 @@ pipeline {
     agent {
         node {
             label 'built-in'
-            customWorkspace "${env.WORKSPACE_ROOT}/raidar"
+            customWorkspace "${buildFolder}/raidar"
         }
     }
 
@@ -44,21 +52,35 @@ pipeline {
     }
 
     environment {
-        VENV_PATH = "${env.WORKSPACE_ROOT}/.venv"
-        VENV_BIN = "${VENV_PATH}/bin"
+        WORKSPACE_ROOT = "${buildFolder}"
+        PROJECT_ROOT = "${buildFolder}"
+        VENV_PATH = "${buildFolder}/.venv"
+        VENV_BIN = "${buildFolder}/.venv/bin"
+        VIRTUAL_ENV = "${buildFolder}/.venv"
+        PATH = "${buildFolder}/.venv/bin:${env.PATH}"
         FORCE_JAVASCRIPT_ACTIONS_TO_NODE24 = 'true'
         PYTHONUTF8 = '1'
     }
 
     stages {
+        stage('Take the commits') {
+            when { expression { lastCommits } }
+            steps {
+                // The newest ones - or, while another build still uses the folder, that build's.
+                limited('Take the commits', 15) {
+                    sh "AISLAND_WORKSPACE='${workspaceFolder}' '${workspaceFolder}/.venv/bin/aisland' jenkins checkout"
+                }
+            }
+        }
+
         stage('Initialize') {
             steps {
                 echo 'Validating Environment...'
                 sh "'${VENV_BIN}'/python3 --version"
-                // This pipeline installs nothing: it tests the checkout against the workspace venv
-                // exactly as `aisland setup` left it. A missing dependency means `aisland setup`
-                // has not run since it was added — run it, never an install step here.
-                sh """'${VENV_BIN}'/python3 -P - 'raidar' "${env.WORKSPACE_ROOT}/raidar" <<'PY'
+                // This pipeline installs no package: it tests against those of the workspace venv, exactly as
+                // `aisland setup` left it. A missing dependency means `aisland setup` has not run since it was
+                // added — run it, never an install step here.
+                sh """'${VENV_BIN}'/python3 -P - 'raidar' "${buildFolder}/raidar" <<'PY'
 import importlib.metadata, json, pathlib, sys
 dist, checkout = sys.argv[1], pathlib.Path(sys.argv[2]).resolve()
 try:
@@ -67,7 +89,7 @@ try:
 except importlib.metadata.PackageNotFoundError:
     found = "not installed"
 if found != checkout.as_uri():
-    sys.exit(f"{dist} is not installed from {checkout} (found: {found}) - run `aisland setup`")
+    sys.exit(f"{dist} is not installed from {checkout} (found: {found}) - run `${installedBy}`")
 print(f"{dist} -> {checkout}")
 PY"""
             }
@@ -207,7 +229,7 @@ with open('isort-checkstyle.xml', 'w') as f:
                             // Run from workspace root so root mypy.ini is picked up and cross-project imports resolve.
                             // tee streams errors to the Jenkins console; pipefail ensures mypy's exit code (not tee's) propagates
                             // so the stage fails visibly when types break.
-                            def exitCode = sh(script: "bash -c 'set -o pipefail; cd \"${env.WORKSPACE_ROOT}\" && \"${VENV_BIN}\"/mypy raidar 2>&1 | tee \"${env.WORKSPACE_ROOT}/raidar/mypy.txt\"'", returnStatus: true)
+                            def exitCode = sh(script: "bash -c 'set -o pipefail; cd \"${buildFolder}\" && \"${VENV_BIN}\"/mypy raidar 2>&1 | tee \"${buildFolder}/raidar/mypy.txt\"'", returnStatus: true)
                             if (exitCode != 0) {
                                 if (params.REPORT_ALL_WARNINGS) {
                                     unstable("Mypy found type errors. See console output above and Mypy report.")
