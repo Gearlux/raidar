@@ -12,6 +12,8 @@ under its ``runnable:`` root key — importing its ``!class:``/``!lazy:`` target
 constructing it (cheap: every configurable is zero-arg / lazy, so no dataset
 download or training runs), and asserts a callable ``run()``. A dangling class
 path raises ``confluid.UnknownClassError`` at flow time, failing the test.
+Nothing is finished (``solidify=False``): a predictor would open the checkpoint
+its config names, and that is a run of the person's own, in no checkout.
 """
 
 from pathlib import Path
@@ -36,7 +38,7 @@ def test_examples_dir_is_not_empty() -> None:
 @pytest.mark.parametrize("config_path", EXAMPLE_CONFIGS, ids=lambda p: p.name)
 def test_example_config_loads_and_flows_to_a_runnable(config_path: Path) -> None:
     """The config binds a runnable whose ``!class:`` resolves + constructs into a ``run()``-able object."""
-    document = confluid.load(config_path.read_text())
+    document = confluid.load(config_path.read_text(), solidify=False)
 
     root_key = next(
         (k for k in ROOT_KEYS if (isinstance(document, dict) and k in document) or hasattr(document, k)),
@@ -46,7 +48,7 @@ def test_example_config_loads_and_flows_to_a_runnable(config_path: Path) -> None
 
     runnable = document[root_key] if isinstance(document, dict) else getattr(document, root_key)
     if isinstance(runnable, Fluid):
-        runnable = flow(runnable)  # imports the !class:/!lazy: target — dangling paths raise here
+        runnable = flow(runnable, solidify=False)  # imports the !class:/!lazy: target — dangling paths raise here
 
     assert callable(getattr(runnable, "run", None)), f"{config_path.name}: runnable has no run() method"
     # The merged LightningDetector (runnable: root) dispatches on a `task`; assert it is valid. A
