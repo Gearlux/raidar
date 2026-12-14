@@ -33,6 +33,7 @@ Native model contract (the shape torchvision detectors already speak):
 
 from typing import Any, Dict, List, Optional, Tuple
 
+import numpy as np
 import torch
 from confluid import configurable, register
 from recordstream import DetectionOutput, batch_boxes, batch_values
@@ -85,7 +86,18 @@ def native_batch(
             (the prediction path, where there is no ground truth to read).
     """
     images = [torch.as_tensor(value) for value in batch_values(batch, input_key)]
-    targets = batch_boxes(batch, target_key) if target_key in batch else None
+    if target_key not in batch:
+        return images, None
+    # A folder source (`YoloSource`, `CocoSource`) reads its boxes as numpy. The model and its metrics take tensors, on
+    # the pictures' device: a trainer that moved the batch before this moved no array.
+    device = images[0].device if images else None
+    targets = [
+        {
+            key: torch.as_tensor(value, device=device) if isinstance(value, np.ndarray) else value
+            for key, value in target.items()
+        }
+        for target in batch_boxes(batch, target_key)
+    ]
     return images, targets
 
 

@@ -12,7 +12,7 @@ from typing import List
 import numpy as np
 import pytest
 import torch
-from recordstream import Boxes, Image, Record, collate_records
+from recordstream import Boxes, Image, Record, collate_list, collate_records
 
 from raidar.torch_detection import native_batch
 
@@ -67,6 +67,22 @@ def test_configured_keys_are_honoured() -> None:
     batch = collate_records([{"pixels": torch.rand(3, 8, 8), "boxes": Boxes(boxes=torch.rand(2, 4))}])
     images, targets = native_batch(batch, input_key="pixels", target_key="boxes")
     assert len(images) == 1 and targets is not None and tuple(targets[0]["boxes"].shape) == (2, 4)
+
+
+def test_the_arrays_a_folder_source_hands_on_reach_the_model_as_tensors() -> None:
+    """`YoloSource` / `CocoSource` read boxes as numpy; torchmetrics refuses a target that is not a tensor."""
+    target = Boxes(boxes=np.array([[1, 2, 5, 6]], dtype=np.float32), labels=np.array([1], dtype=np.int64))
+    _, targets = native_batch(collate_list([{"image": torch.rand(3, 8, 8), "target": target}]))
+    assert targets is not None
+    assert torch.equal(targets[0]["boxes"], torch.tensor([[1.0, 2.0, 5.0, 6.0]]))
+    assert torch.equal(targets[0]["labels"], torch.tensor([1]))
+
+
+def test_arrays_become_tensors_where_the_pictures_already_are() -> None:
+    """Lightning moves a batch's tensors before the step reads it: an array made a tensor there must follow them."""
+    target = Boxes(boxes=np.zeros((1, 4), dtype=np.float32), labels=np.zeros(1, dtype=np.int64))
+    _, targets = native_batch(collate_list([{"image": torch.empty(3, 8, 8, device="meta"), "target": target}]))
+    assert targets is not None and {value.device.type for value in targets[0].values()} == {"meta"}
 
 
 def test_metadata_stays_readable_through_recordstreams_transpose() -> None:

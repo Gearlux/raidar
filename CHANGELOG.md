@@ -14,6 +14,9 @@ All notable changes to this project are documented here. The format follows
 - **`DetectionEvaluation` is a `matrainer.evaluation.Evaluation`:** the folder, its summary's common part, `records.csv` and the
   whole-folder write are matrainer's, which owns the format; the folder written is unchanged. A record's `file` wrapped in a `Label` is now listed in `records.csv`; it was blank. It is now tagged `task="detection", role="evaluation"` like the other tasks' evaluations, and `FILES`, `RECALL_BY_FILE`, `EVALUATION_DIR` and `box_iou` are gone: a reader finds a table by its key in the summary's `files`, and the IoU is recordstream's.
 
+- **A torch detector trains on a YOLO or COCO folder read by its source.** `YoloSource` and `CocoSource` read boxes as
+  numpy, which the validation score refused (*Expected all boxes in `target` to be of type Tensor*); `native_batch` now
+  hands them on as tensors, on the pictures' device.
 - **A picture of a dataset folder is named by its file:** a record of `YoloSource`, `CocoSource` and `CocoOrYoloSource`
   had its place in the folder as its id (`…?split=train#2`), so a picture added or taken away gave the ones after it
   another picture's id. The id is now the picture's path (`$DATA_ROOT#…/train/images/a.png` under a named root).
