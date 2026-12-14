@@ -473,7 +473,9 @@ checkpoint (`weights:`). On a training, `weights:` is where it starts: one of RF
 carries a run on instead, its epoch count and optimizer included — never both. The wired `trackers:` receive the run's **record** (provenance, config,
 manifest, log file, final-metrics sidecar). A run over streams (`train_set:` / `val_set:`) also makes
 each tracker a logger of RF-DETR's loop, so every epoch's losses and mAP land in the same tracker run
-— one MLflow run holds the curves, the config and the log. A run over a dataset folder (`data:`) is
+— one MLflow run holds the curves, the config and the log. A `CsvTracker` whose folder is the `output_dir`
+(`<save_dir>/<experiment_name>/<run_name>`) keeps the whole run in that one folder, checkpoints included: it
+writes `metrics.csv` there in place of RF-DETR's own logger. A run over a dataset folder (`data:`) is
 trained by RF-DETR's own `train()`, and its per-step curves stay with RF-DETR's native `mlflow:` /
 `tensorboard:` knobs (a run of their own). There is no `predict` here — prediction runs through the
 lightning backend with `raidar.RFDETRModel` (the native model module, which also loads RF-DETR

@@ -19,6 +19,8 @@ All notable changes to this project are documented here. The format follows
   another picture's id. The id is now the picture's path (`$DATA_ROOT#…/train/images/a.png` under a named root).
 
 ### Added
+- **An RF-DETR run over streams fits in one folder.** With a `CsvTracker` whose folder is the `output_dir`, the tracker
+  alone writes `metrics.csv` there, beside the checkpoints; before, RF-DETR's own CSV logger wrote the same file.
 - **Boxes drawn in the annotation workspace are saved into the dataset's own label files.** *update* writes the boxes
   of every picture changed into its YOLO `.txt` and into the folder's COCO file, whichever are there, in place
   (`raidar.label_update_sink.LabelUpdateSink`); a box not touched keeps its line, its outline included.

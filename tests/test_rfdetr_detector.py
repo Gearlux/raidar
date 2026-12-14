@@ -450,6 +450,24 @@ def test_a_stream_fit_sends_every_epochs_values_to_the_trackers_own_run(monkeypa
     assert seen["log_file_to"] == [tracker]
 
 
+def test_a_csv_tracker_writing_into_the_output_folder_is_the_only_one_to_write_its_metrics_file(
+    monkeypatch: Any, tmp_path: Any
+) -> None:
+    """One folder a run: with the CsvTracker's folder the output folder itself, RF-DETR's CSV logger would write the
+    same ``metrics.csv`` — it is left out. Beside a tracker of another folder it stays."""
+    from matrainer import CsvTracker
+    from pytorch_lightning.loggers import CSVLogger
+
+    for folder, kept in ((tmp_path / "signals" / "otter", 1), (tmp_path / "elsewhere", 2)):
+        tracker = CsvTracker(experiment_name="signals", run_name="otter", save_dir=str(tmp_path))
+        own = CSVLogger(save_dir=str(folder), name="", version="")
+        trainer = SimpleNamespace(loggers=[own])
+        detector = RFDETRDetector(output_dir=str(folder), trackers=[tracker])
+        detector._log_to_trackers(trainer)
+        assert len(trainer.loggers) == kept
+        assert (own in trainer.loggers) is (kept == 2)
+
+
 def test_a_stream_fit_without_trackers_keeps_rfdetrs_own_loggers(monkeypatch: Any) -> None:
     _detector, trainer, own, _seen = _stream_run(monkeypatch, None)
     assert trainer.loggers == [own]

@@ -366,14 +366,23 @@ class RFDETRDetector(TorchRunner, ProgressReporting):
         and RF-DETR's reads its server from the environment alone (measured 2026-11-25). Through matrainer's
         ``TrackerLogger`` — the adapter the lightning backend's trainer gets — each epoch's values land in the
         tracker's own run, on whatever backend it is.
+
+        A ``CsvTracker`` whose folder IS ``output_dir`` writes the ``metrics.csv`` RF-DETR's CSV logger writes: that
+        logger is left out, so one folder holds the whole run — its checkpoints, its curves and its record.
         """
         trackers = as_tracker_list(self.trackers) or []
         if not trackers:
             return
+        from matrainer import CsvTracker
         from matrainer.lightning import TrackerLogger
+        from pytorch_lightning.loggers import CSVLogger
 
+        own = list(trainer.loggers)
+        folder = Path(self.output_dir).resolve()
+        if any(isinstance(one, CsvTracker) and one.experiment.resolve() == folder for one in trackers):
+            own = [one for one in own if not isinstance(one, CSVLogger)]
         names = as_metric_names(self.metric_names)
-        trainer.loggers = [*trainer.loggers, *(TrackerLogger(tracker, metric_names=names) for tracker in trackers)]
+        trainer.loggers = [*own, *(TrackerLogger(tracker, metric_names=names) for tracker in trackers)]
 
     def _note_final_step(self, trainer: Any) -> None:
         """Remember the step the trainer ended on, so the final scores join the curves' last point.

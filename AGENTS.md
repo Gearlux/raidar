@@ -134,7 +134,9 @@ Pins are in `tests/test_rfdetr_detector.py` unless named.
 - **In stream mode every wired tracker is ADDED to the loggers of RF-DETR's trainer** through matrainer's
   `TrackerLogger` (`_log_to_trackers`), so a training is ONE tracker run, and the final scores are logged at the
   trainer's last step. Never set RF-DETR's `mlflow` knob beside a tracker. Disk mode cannot: RF-DETR's `train()`
-  builds the trainer (§2; `::test_a_stream_fit_sends_every_epochs_values_to_the_trackers_own_run`).
+  builds the trainer (§2; `::test_a_stream_fit_sends_every_epochs_values_to_the_trackers_own_run`). A `CsvTracker`
+  whose folder is `output_dir` replaces RF-DETR's CSV logger: never two writers of one `metrics.csv`
+  (`::test_a_csv_tracker_writing_into_the_output_folder_is_the_only_one_to_write_its_metrics_file`).
 - **`mps_low_watermark` is a BODY slot**, handed to `matrainer.torch.apply_mps_low_watermark` FIRST in `run()`; never
   a raidar copy of the helper (`::test_mps_low_watermark_is_handed_to_torch_before_the_task`).
 - **The variants are ONE table, `raidar.rfdetr._VARIANT_CLASSES`:** `VariantName` (the backend, every entry) and the
