@@ -433,8 +433,11 @@ Pins are in `tests/test_yolo_sink.py` unless named.
   `raidar/`, Python reads the gitignored `raidar.egg-info` before the installed metadata: regenerate it too, or the
   new entry point is invisible there.
 - **CI runs `mypy .` here with only its own extras:** list extra-gated imports in `[[tool.mypy.overrides]]`.
-- **CI installs no tensorflow, fastai, jax or mlx**, so those suites skip there; install the extra before trusting
-  a change. Run the TF behaviour tests alone: `pytest tests/test_tensorflow_detector.py`.
+- **CI does not install fastai, and mlx runs on Apple silicon only:** those suites skip there; install the extra
+  before trusting a change.
+- **TF-engine tests skip unless Keras runs on TensorFlow:** `tests/test_on_the_tensorflow_engine.py` runs them in a
+  process of their own, so a full run and CI cover them; a new `test_tensorflow_*.py` joins by its name.
+  By hand: `pytest tests/test_tensorflow_detector.py`, that file alone.
 - **Two runs:** plain `pytest` is the fast one (`-m 'not slow'` in `addopts`), `pytest -m slow` the slow one. The
   lowering is held to a real checkpoint only when `RAIDAR_RFDETR_CHECKPOINT` names one (slow).
 - **A new constructor param on `LightningDetector` or `RFDETRModel` stales a consumer's generated detection
