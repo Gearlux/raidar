@@ -165,15 +165,12 @@ def test_test_scores_through_the_numpy_path() -> None:
 
 
 @requires_tensorflow
-def test_a_wrong_engine_raises_naming_the_variable() -> None:
-    # The guard reads the LIVE backend; here it is tensorflow, so patch the probe instead.
-    import raidar.tensorflow_detector as mod
+def test_a_wrong_engine_raises_naming_the_variable(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The guard, matrainer's, reads the LIVE backend; here it is tensorflow, so patch its probe instead.
+    import matrainer.tensorflow.loop as machinery
+
     from raidar.tensorflow_detector import TensorFlowDetector
 
-    original = mod.keras_backend
-    mod.keras_backend = lambda: "torch"  # type: ignore[assignment]
-    try:
-        with pytest.raises(RuntimeError, match="KERAS_BACKEND"):
-            TensorFlowDetector._require_tensorflow_backend()
-    finally:
-        mod.keras_backend = original  # type: ignore[assignment]
+    monkeypatch.setattr(machinery, "keras_backend", lambda: "torch")
+    with pytest.raises(RuntimeError, match="KERAS_BACKEND"):
+        TensorFlowDetector._require_tensorflow_backend()
