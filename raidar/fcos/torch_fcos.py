@@ -40,6 +40,7 @@ from torchvision.ops import sigmoid_focal_loss
 
 from raidar.fcos.spec import (
     BACKBONE_WIDTHS,
+    BATCH_NORM_UPDATE,
     CENTER_RADIUS,
     HEAD_WIDTH,
     INPUT_SHAPE,
@@ -58,7 +59,7 @@ def _conv_bn_relu(in_channels: int, width: int, kernel_size: int, conv_stride: i
     """``conv -> BN -> ReLU`` — the spec's repeated unit, in torch's vocabulary."""
     return nn.Sequential(
         nn.Conv2d(in_channels, width, kernel_size, stride=conv_stride, padding=kernel_size // 2),
-        nn.BatchNorm2d(width),
+        nn.BatchNorm2d(width, momentum=BATCH_NORM_UPDATE),
         nn.ReLU(inplace=True),
     )
 

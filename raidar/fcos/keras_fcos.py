@@ -23,7 +23,7 @@ from confluid import configurable
 from loggair import get_logger
 
 from raidar._keras import keras, keras_backend
-from raidar.fcos.spec import BACKBONE_WIDTHS, HEAD_WIDTH, INPUT_SHAPE, KERNEL_SIZE, grid_size, stride
+from raidar.fcos.spec import BACKBONE_WIDTHS, BATCH_NORM_UPDATE, HEAD_WIDTH, INPUT_SHAPE, KERNEL_SIZE, grid_size, stride
 
 logger = get_logger(__name__)
 
@@ -91,7 +91,7 @@ def fcos_ctr_loss(y_true: Any, y_pred: Any) -> Any:
 def _conv_bn_relu(x: Any, width: int, conv_stride: int = 1) -> Any:
     """``conv -> BN -> ReLU`` — the spec's repeated unit, in Keras's vocabulary."""
     x = keras.layers.Conv2D(width, KERNEL_SIZE, strides=conv_stride, padding="same")(x)
-    x = keras.layers.BatchNormalization()(x)
+    x = keras.layers.BatchNormalization(momentum=1.0 - BATCH_NORM_UPDATE)(x)
     return keras.layers.ReLU()(x)
 
 

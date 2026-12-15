@@ -24,7 +24,7 @@ from loggair import get_logger
 # `raidar._tensorflow` pins KERAS_BACKEND=tensorflow BEFORE importing keras; importing `tf`
 # through it keeps that ordering in one place.
 from raidar._tensorflow import tf
-from raidar.fcos.spec import BACKBONE_WIDTHS, HEAD_WIDTH, INPUT_SHAPE, KERNEL_SIZE, grid_size, stride
+from raidar.fcos.spec import BACKBONE_WIDTHS, BATCH_NORM_UPDATE, HEAD_WIDTH, INPUT_SHAPE, KERNEL_SIZE, grid_size, stride
 
 logger = get_logger(__name__)
 
@@ -52,10 +52,10 @@ def _glorot_uniform(shape: Tuple[int, ...], seed: int) -> Any:
 class _ConvBnRelu(tf.Module):
     """``conv -> BN -> ReLU`` — the spec's repeated unit, in raw ``tf.nn`` ops."""
 
-    def __init__(self, in_channels: int, width: int, seed: int, conv_stride: int = 1, momentum: float = 0.99) -> None:
+    def __init__(self, in_channels: int, width: int, seed: int, conv_stride: int = 1) -> None:
         super().__init__(name=f"conv_{in_channels}_{width}_s{conv_stride}")
         self.conv_stride = conv_stride
-        self.momentum = momentum
+        self.momentum = 1.0 - BATCH_NORM_UPDATE
         self.kernel = tf.Variable(_glorot_uniform((KERNEL_SIZE, KERNEL_SIZE, in_channels, width), seed), name="kernel")
         self.bias = tf.Variable(tf.zeros((width,)), name="bias")
         self.gamma = tf.Variable(tf.ones((width,)), name="gamma")

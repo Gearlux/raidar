@@ -28,7 +28,7 @@ from loggair import get_logger
 from matrainer.mlx.checkpoint import load_weights
 from matrainer.uri import ModelRef, file_model_ref
 
-from raidar.fcos.spec import BACKBONE_WIDTHS, HEAD_WIDTH, INPUT_SHAPE, KERNEL_SIZE, grid_size, stride
+from raidar.fcos.spec import BACKBONE_WIDTHS, BATCH_NORM_UPDATE, HEAD_WIDTH, INPUT_SHAPE, KERNEL_SIZE, grid_size, stride
 
 logger = get_logger(__name__)
 
@@ -41,7 +41,7 @@ class _ConvBnRelu(nn.Module):
     def __init__(self, in_channels: int, width: int, conv_stride: int = 1) -> None:
         super().__init__()
         self.conv = nn.Conv2d(in_channels, width, kernel_size=KERNEL_SIZE, stride=conv_stride, padding=KERNEL_SIZE // 2)
-        self.norm = nn.BatchNorm(width)
+        self.norm = nn.BatchNorm(width, momentum=BATCH_NORM_UPDATE)
 
     def __call__(self, x: Any) -> Any:
         return nn.relu(self.norm(self.conv(x)))

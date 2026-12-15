@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
+- **The FCOS networks learn at one pace in every framework:** `KerasFcos`, `FlaxFcos` and `TensorFlowFcos` update batch
+  norm's running averages by a tenth per step, as `TorchFcos` and `MlxFcos` do, instead of a hundredth
+  (`spec.BATCH_NORM_UPDATE`). A short training no longer ends with a network that finds nothing: 100 epochs on 16
+  pictures go from a mAP 50 of 0 to 0.49 (JAX), 0.01 to 0.58 (Keras) and 0.28 to 0.58 (TensorFlow). A model trained
+  before loads and answers as it did.
 - **`spec.decode_predictions` is faster and returns the same boxes:** it skips the candidates that cannot be among the
   `max_detections` best. A crowded map of an untrained network takes 5 ms instead of 35 with 2 classes, 11 ms instead of
   1.4 s with 80.

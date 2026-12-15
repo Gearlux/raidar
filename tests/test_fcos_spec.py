@@ -97,6 +97,45 @@ def test_the_agreement_holds_under_custom_widths(name: str) -> None:
     assert model.parameter_count == spec.trainable_parameter_count(5, widths=(8, 16), head_width=24)
 
 
+def _first_running_mean(name: str, model: Any, x: np.ndarray) -> np.ndarray:
+    """The first batch norm's running mean after one forward pass in training mode over ``x`` (``[N, H, W, C]``)."""
+    network: Any = model.solidify()
+    if name == "torch":
+        import torch
+
+        network.train()(torch.from_numpy(x.transpose(0, 3, 1, 2)))
+        return np.array(network.backbone[0][1].running_mean)
+    if name == "keras":
+        from raidar._keras import keras
+
+        model(keras.ops.convert_to_tensor(x), training=True)
+        norm = next(v for v in model.non_trainable_variables if "moving_mean" in v.path)
+        return np.array(keras.ops.convert_to_numpy(norm))
+    if name == "mlx":
+        import mlx.core as mx
+
+        network.train()
+        mx.eval(network(mx.array(x)))
+        return np.array(network.stages[0].norm.running_mean)
+    network(x, training=True)
+    stage = network.stages[0]
+    return np.array(stage.norm.mean.get_value() if name == "jax" else stage.moving_mean)
+
+
+@pytest.mark.parametrize("name", sorted(IMPLEMENTATIONS))
+def test_batch_norm_averages_at_the_specs_pace_in_every_implementation(name: str) -> None:
+    """Every engine has a default of its own; at a tenth of this pace a short training finds nothing.
+
+    The same batch twice moves the mean by ``u * b``, then by ``(1 - u) * u * b`` more: the ratio is the pace alone,
+    whatever the weights.
+    """
+    model = IMPLEMENTATIONS[name]()
+    x = np.random.default_rng(0).random((2, 256, 256, 3)).astype("float32")
+    once, twice = _first_running_mean(name, model, x), _first_running_mean(name, model, x)
+    assert np.abs(once).max() > 0
+    np.testing.assert_allclose(twice, once * (2 - spec.BATCH_NORM_UPDATE), rtol=1e-3, atol=1e-6)
+
+
 @pytest.mark.parametrize("name", sorted(IMPLEMENTATIONS))
 def test_every_implementation_is_SEEDED(name: str) -> None:
     """An unseeded engine is not comparable to itself, so a refactor cannot be re-run to check it.

@@ -69,6 +69,7 @@ import numpy as np
 
 __all__ = [
     "BACKBONE_WIDTHS",
+    "BATCH_NORM_UPDATE",
     "CENTER_RADIUS",
     "HEAD_WIDTH",
     "INPUT_SHAPE",
@@ -90,6 +91,12 @@ HEAD_WIDTH: int = 64
 
 #: Square conv kernel, ``padding="same"`` so only the strided convs change the spatial size.
 KERNEL_SIZE: int = 3
+
+#: What one training step adds to batch norm's running averages, which a trained network is scored and used with:
+#: a tenth of its batch, torch's and MLX's default, written out because every engine has its own. At the hundredth of
+#: Keras and flax a short training is scored on averages still near their start: over 400 steps on 16 pictures the JAX
+#: network found nothing, and reaches a mAP 50 of 0.49 with this. Keras and flax name the share KEPT (``1 - this``).
+BATCH_NORM_UPDATE: float = 0.1
 
 #: Default input, matching the other model wrappers' ``(H, W, C)`` — channels LAST.
 INPUT_SHAPE: Tuple[int, int, int] = (256, 256, 3)

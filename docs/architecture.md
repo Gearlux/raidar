@@ -113,6 +113,9 @@ about the engines, and the keras, tensorflow, jax and mlx backends would have no
   center-sampling assignment, dense decode + NMS, AP50 / precision / recall.
 - The transforms (sigmoid, exp) live in the decode in exactly ONE place, so every engine decodes identically. Only
   the LOSS is per engine, because it must be differentiable.
+- `spec.BATCH_NORM_UPDATE` is the share of a batch that goes into batch norm's running averages, passed by every
+  implementation: the engines' own defaults differ tenfold, and the slower one scores a short training on averages
+  still near their start (`tests/test_fcos_spec.py::test_batch_norm_averages_at_the_specs_pace_in_every_implementation`).
 - Five implementations, each its own framework's model type: `TorchFcos` (all three torch-family backends),
   `KerasFcos`, `TensorFlowFcos` (raw `tf.nn`), `FlaxFcos`, `MlxFcos`. Each is checked against the derivation, not
   against whichever was written first.

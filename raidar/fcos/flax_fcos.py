@@ -25,7 +25,7 @@ from loggair import get_logger
 from matrainer.jax.checkpoint import load_weights
 from matrainer.uri import ModelRef, file_model_ref
 
-from raidar.fcos.spec import BACKBONE_WIDTHS, HEAD_WIDTH, INPUT_SHAPE, KERNEL_SIZE, grid_size, stride
+from raidar.fcos.spec import BACKBONE_WIDTHS, BATCH_NORM_UPDATE, HEAD_WIDTH, INPUT_SHAPE, KERNEL_SIZE, grid_size, stride
 
 logger = get_logger(__name__)
 
@@ -43,7 +43,7 @@ class _ConvBnRelu(nnx.Module):
             strides=(conv_stride, conv_stride),
             rngs=rngs,
         )
-        self.norm = nnx.BatchNorm(width, rngs=rngs)
+        self.norm = nnx.BatchNorm(width, momentum=1.0 - BATCH_NORM_UPDATE, rngs=rngs)
 
     def __call__(self, x: Any, training: bool = False) -> Any:
         # `use_running_average` is the INVERSE of "training": in eval we consume the running
