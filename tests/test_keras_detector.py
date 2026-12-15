@@ -194,6 +194,7 @@ def test_fit_end_to_end_scores_validation_with_the_spec_ap(tmp_path: Any) -> Non
     assert "val/map_50" in metrics and "val/precision" in metrics and "val/recall" in metrics
     assert json.loads(sidecar.read_text())["metrics"]
     assert "loss" in detector.history  # Keras's own vocabulary stays on the history
+    assert len(detector.history["val_map_50"]) == 2, "the validation split is scored after every epoch"
 
 
 def test_test_scores_through_the_same_numpy_path(tmp_path: Any) -> None:

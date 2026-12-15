@@ -288,11 +288,11 @@ def _sigmoid(x: np.ndarray) -> np.ndarray:
     return 1.0 / (1.0 + np.exp(-x))
 
 
-def _nms(boxes: np.ndarray, scores: np.ndarray, iou_threshold: float) -> List[int]:
-    """Greedy NMS over one class's candidates; returns kept indices, best-first."""
+def _nms(boxes: np.ndarray, scores: np.ndarray, iou_threshold: float, most: int) -> List[int]:
+    """Greedy NMS over one class's candidates; returns the first ``most`` kept indices, best-first."""
     order = np.argsort(-scores)
     keep: List[int] = []
-    while order.size:
+    while order.size and len(keep) < most:
         best = int(order[0])
         keep.append(best)
         if order.size == 1:
@@ -364,16 +364,22 @@ def decode_predictions(
     boxes_out: List[np.ndarray] = []
     scores_out: List[np.ndarray] = []
     labels_out: List[np.ndarray] = []
+    # A candidate below the `max_detections` best kept so far cannot be returned, and drops no better one: leaving it
+    # out changes nothing but the time, which an untrained network's crowded maps would make long after every epoch.
+    floor = score_threshold
     for c in range(scores.shape[-1]):
-        mask = scores[..., c] >= score_threshold
+        mask = scores[..., c] >= floor
         if not mask.any():
             continue
         class_boxes = corners[mask]
         class_scores = scores[..., c][mask]
-        keep = _nms(class_boxes, class_scores, iou_threshold)
+        keep = _nms(class_boxes, class_scores, iou_threshold, max_detections)
         boxes_out.append(class_boxes[keep])
         scores_out.append(class_scores[keep])
         labels_out.append(np.full(len(keep), c, dtype=np.int64))
+        kept = np.concatenate(scores_out)
+        if 0 < max_detections <= len(kept):
+            floor = max(floor, float(np.partition(kept, -max_detections)[-max_detections]))
 
     if not boxes_out:
         return {

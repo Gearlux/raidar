@@ -22,8 +22,9 @@ Detection is the family's odd member, and every oddity is a task fact:
   torch-only and Keras ships no variable-size detection metric, so :meth:`_score` decodes the
   raw head maps (:func:`raidar.fcos.spec.decode_predictions`) and scores
   :func:`raidar.fcos.spec.average_precision_50` against the ``Boxes`` ground truth
-  ``batch_boxes`` reads back. The engines differ only in HOW a batch is predicted, which is
-  the one seam (:meth:`_batch_predictor`).
+  ``batch_boxes`` reads back. The engines differ in HOW a batch is predicted
+  (:meth:`_batch_predictor`) and in where an epoch's end is reached: each concrete scores the
+  validation split there, so the AP is on the trackers and in the history epoch by epoch.
 * **``evaluate()`` scores the VAL split** (the fleet harmonization) and ``test()`` the
   held-out one — both through :meth:`_score`; neither engine's own eval pass runs, because a
   loss over dense maps is not a detection score.
@@ -147,19 +148,12 @@ class DetectionKerasHooks(DetectionBase):
         sequence = self._sequence(source, with_targets=False)
         predictions: List[Dict[str, np.ndarray]] = []
         targets: List[Dict[str, np.ndarray]] = []
-        for index, batch in enumerate(sequence.batches()):
-            predictions.extend(self._decoded_maps(predict(sequence[index][0])))
+        for batch in sequence.batches():
+            predictions.extend(self._decoded_maps(predict(self._to_arrays(batch, with_targets=False)[0])))
             targets.extend(batch_boxes(batch, self.target_key))
         return spec.average_precision_50(predictions, targets)
 
-    # ---- the fit epilogue + the eval/predict entry points ------------------------------------ #
-    def _fit_scores(self, final: Dict[str, float]) -> Dict[str, float]:
-        """Append the spec's AP over the validation split — the engine's own history carries
-        losses only (no compile-slot metric can score variable-size detections)."""
-        if self.val_set is not None:
-            final.update({f"val_{k}": v for k, v in self._score(self.val_set).items()})
-        return final
-
+    # ---- the eval/predict entry points -------------------------------------------------------- #
     def evaluate(self) -> None:
         """Score the VALIDATION split with the spec's AP (the fleet harmonization)."""
         if self.val_set is None:

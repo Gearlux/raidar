@@ -218,7 +218,7 @@ huggingface: !scope:framework=huggingface
 # `ToTensor` makes it CHW); the engine's channels-last layout is one transpose in the backend's
 # batch adapter.
 # Scoring is the spec's numpy AP50 (torchmetrics is torch-only): val/map_50, val/precision,
-# val/recall. KERAS_BACKEND picks the engine; unset, recordstream selects the first installed.
+# val/recall, after every epoch. KERAS_BACKEND picks the engine; unset, recordstream selects the first installed.
 keras: !scope:framework=keras
   runnable: !class:raidar.KerasDetector
     learning_rate: 1.0e-3      # from scratch — a fine-tuning LR is too timid

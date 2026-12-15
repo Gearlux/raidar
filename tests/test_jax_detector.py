@@ -110,7 +110,7 @@ def test_fit_end_to_end_scores_validation_with_the_spec_ap(tmp_path: Any) -> Non
     assert "val/map_50" in metrics and "val/precision" in metrics and "val/recall" in metrics
     assert json.loads(sidecar.read_text())["metrics"]
     history = detector.history
-    assert len(history["train/loss"]) == 2
+    assert len(history["train/loss"]) == len(history["val/map_50"]) == 2, "scored after every epoch"
 
 
 def test_the_loss_descends_over_epochs() -> None:
@@ -148,3 +148,17 @@ def test_predict_writes_per_record_with_metadata() -> None:
     for prediction, meta in sink.writes:
         assert set(prediction.keys()) == {"boxes", "scores", "labels"}
         assert "idx" in meta
+
+
+def test_a_kept_model_answers_as_the_trained_one(tmp_path: Any) -> None:
+    """Read back through the network's ``checkpoint_path``: the same three maps for the same picture."""
+    from raidar.fcos.flax_fcos import FlaxFcos
+
+    trained = _detector(train_set=_make_stream(), checkpoint_dir=str(tmp_path))
+    trained.run()
+    kept = FlaxFcos(num_classes=3, input_shape=(64, 64, 3), checkpoint_path=str(tmp_path / "model.safetensors"))
+    kept.solidify()
+    x = np.random.default_rng(0).random((1, 64, 64, 3)).astype("float32")
+    network: Any = trained.model
+    for mine, theirs in zip(kept(x), network(x)):
+        np.testing.assert_allclose(np.asarray(mine), np.asarray(theirs), rtol=1e-5, atol=1e-6)

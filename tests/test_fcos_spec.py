@@ -241,6 +241,18 @@ def test_decode_scores_gate_on_centerness_too() -> None:
     assert len(out["boxes"]) == 0
 
 
+def test_the_cap_returns_the_best_of_every_class() -> None:
+    """Candidates that cannot make the cap are skipped for speed: the result is the uncapped decode's first rows."""
+    rng = np.random.default_rng(0)
+    maps = rng.normal(0, 1, (8, 8, 5)), rng.normal(0, 0.5, (8, 8, 4)), rng.normal(0, 1, (8, 8))
+    everything = spec.decode_predictions(*maps, input_shape=(64, 64, 3), max_detections=10_000)
+    assert len(everything["scores"]) > 20
+    for cap in (1, 7, 20):
+        capped = spec.decode_predictions(*maps, input_shape=(64, 64, 3), max_detections=cap)
+        for key in everything:
+            np.testing.assert_array_equal(capped[key], everything[key][:cap])
+
+
 def test_decode_nms_merges_overlapping_cells_and_keeps_distinct_classes() -> None:
     cls_logits, box_raw, ctr_logit = _raw_maps()
     for cell in (7, 8):  # two adjacent cells predicting the SAME box for class 1

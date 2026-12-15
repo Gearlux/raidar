@@ -20,7 +20,7 @@ stacking for its dense maps, so a Keras detection config appends
 Keras 3 picks its engine from ``KERAS_BACKEND``; this module never sets it.
 """
 
-from typing import Iterable, List, Literal, Optional, Union
+from typing import Any, Dict, Iterable, List, Literal, Optional, Union
 
 from confluid import Mandatory, Partial, configurable
 from loggair import get_logger
@@ -116,3 +116,18 @@ class KerasDetector(DetectionKerasHooks, KerasRunnable):
         self.box_key = str(box_key)
         self.ctr_key = str(ctr_key)
         self.learning_rate = float(learning_rate)
+
+    # ---- the validation split's AP, epoch by epoch ------------------------------------------- #
+    def _callbacks(self) -> List[Any]:
+        """The wired callbacks and the trackers', after the one that scores the validation split.
+
+        FIRST, because Keras hands every callback the same logs in order: the trackers, the
+        history and a ``ModelCheckpoint`` with ``monitor: val_map_50`` read what it adds.
+        """
+        if self.val_set is None:
+            return super()._callbacks()
+
+        def score(epoch: int, logs: Dict[str, float]) -> None:
+            logs.update({f"val_{k}": v for k, v in self._score(self.val_set).items()})
+
+        return [keras.callbacks.LambdaCallback(on_epoch_end=score), *super()._callbacks()]

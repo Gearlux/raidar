@@ -13,13 +13,14 @@ What stays HERE beyond the flat constructor is exactly what a 4-ARITY step force
 train/eval steps (the spec's three losses summed inside the graph — ``keras.ops``, so the SAME
 loss module serves both engines), the FLAT ``(x, cls, box, ctr)`` batch tuple those steps
 splat over, and the traced batch predictor the scoring path uses. There are no metric objects
-in this loop — detection quality is the spec's numpy AP, computed AFTER the epochs.
+in this loop — detection quality is the spec's numpy AP, of the validation split after every
+epoch (:meth:`_run_epoch`).
 
 This loop is raw TensorFlow and REQUIRES the engine: run with ``KERAS_BACKEND=tensorflow``
 (the ``--framework tensorflow`` CLI flag pins it for you).
 """
 
-from typing import Any, Callable, Iterable, List, Literal, Optional, Union, cast
+from typing import Any, Callable, Dict, Iterable, List, Literal, Optional, Union, cast
 
 import numpy as np
 from confluid import Mandatory, Partial, configurable
@@ -125,6 +126,7 @@ class TensorFlowDetector(DetectionKerasHooks, TensorFlowRunnable):
         self.box_key = str(box_key)
         self.ctr_key = str(ctr_key)
         self.learning_rate = float(learning_rate)
+        self._predictor: Optional[Callable[[np.ndarray], Any]] = None
 
     # ---- the batch boundary ------------------------------------------------------------------ #
     def _to_arrays(self, batch: Any, with_targets: bool = True) -> Any:
@@ -149,6 +151,7 @@ class TensorFlowDetector(DetectionKerasHooks, TensorFlowRunnable):
         # The task's string-alias + learning_rate coercion — the same seam the compile/fit
         # sibling routes through `_compiled_optimizer`.
         self._optimizer = self._compiled_optimizer()
+        self._predictor = None  # it closes over the model
 
     # ---- the graph steps (4-arity — the spec's three losses summed inside) ------------------- #
     def _train_step_fn(self) -> Callable[..., Any]:
@@ -175,7 +178,7 @@ class TensorFlowDetector(DetectionKerasHooks, TensorFlowRunnable):
         """The forward pass plus the summed spec loss — no tape, and ``training=False``.
 
         ``split`` is the machinery base's signature (its metric objects are per split); this
-        loop has none — detection quality is the numpy AP, computed after the epochs.
+        loop has none — detection quality is the numpy AP :meth:`_run_epoch` adds.
         """
         network = self.model
         cls_loss, box_loss, ctr_loss = self._spec_losses()
@@ -191,8 +194,21 @@ class TensorFlowDetector(DetectionKerasHooks, TensorFlowRunnable):
 
         return cast(Callable[..., Any], eval_step)
 
+    # ---- the validation split's AP, epoch by epoch ------------------------------------------- #
+    def _run_epoch(
+        self, dataset: Any, step: Callable[..., Any], callbacks: Any = None, split: str = "train"
+    ) -> Dict[str, float]:
+        """The loop's pass, and after the validation split's its AP — scored apart, because
+        ``tf.data`` carries regular arrays and the true boxes are not."""
+        results = super()._run_epoch(dataset, step, callbacks, split)
+        if split == "val":
+            results.update(self._score(self.val_set))
+        return results
+
     # ---- the engine seam of the scoring path ------------------------------------------------- #
     def _batch_predictor(self) -> Callable[[np.ndarray], Any]:
-        """The traced predict step, built ONCE — a fresh trace per batch would retrace."""
-        predict_step = self._predict_step_fn()
-        return lambda x: predict_step(tf.convert_to_tensor(x))
+        """The traced predict step, built ONCE per run — a fresh one would be traced again every epoch."""
+        if self._predictor is None:
+            predict_step = self._predict_step_fn()
+            self._predictor = lambda x: predict_step(tf.convert_to_tensor(x))
+        return self._predictor

@@ -12,8 +12,8 @@ is detection's jax vocabulary:
   There is no ``loss:`` slot — the spec model and its loss are one design.
 * **The batch is the FLAT dense-map tuple** ``(x, cls, box, ctr)`` the 4-arity traced steps
   splat over (``FcosTargets`` makes the batches regular).
-* **Detection quality is the spec's numpy AP** over decoded head maps — appended to the fit's
-  logs by :meth:`_fit_scores` and serving both eval seams; recorded as the canonical
+* **Detection quality is the spec's numpy AP** over decoded head maps — of the validation split
+  after every epoch (:meth:`_eval_pass`), and serving both eval seams; recorded as the canonical
   ``<split>/map_50`` / ``<split>/precision`` / ``<split>/recall``.
 """
 
@@ -30,6 +30,7 @@ from matrainer.jax.loop import EpochCallback, JaxLoopRunnable, JaxOptimizer
 from matrainer.metric_names import MetricNames, as_metric_names
 from matrainer.tracking.base import Tracker
 from recordstream import RecordSource, batch_boxes, batch_values
+from recordstream.keras import RecordSequence
 
 from raidar.detection_base import DetectionBase
 from raidar.fcos import spec
@@ -91,7 +92,7 @@ class JaxDetector(DetectionBase, JaxLoopRunnable):
         model: The spec model — wire ``!lazy:raidar.fcos.flax_fcos.FlaxFcos`` so ``initialize()``
             can inject the resolved ``num_classes``.
         train_set: Training source (``task="fit"``). Its ops chain MUST end in ``FcosTargets``.
-        val_set: Validation source, loss-scored per epoch and AP-scored after the fit.
+        val_set: Validation source, scored after every epoch: its loss and its AP.
         test_set: Evaluation / prediction source.
         num_classes: Class count — pinned in detection configs (``FcosTargets`` needs it too).
         task: Which entry point ``run()`` dispatches to.
@@ -110,6 +111,8 @@ class JaxDetector(DetectionBase, JaxLoopRunnable):
             ``<split>/<name>``, so the default translates nothing.
         jit: Trace the step functions with ``nnx.jit``. On by default — that IS the JAX story.
             Turn it off to read a Python traceback from inside a step.
+        checkpoint_dir: Directory for ``model.safetensors``, the weights after the last epoch; the network's
+            ``checkpoint_path`` reads them back. ``None`` writes none.
 
     Post-construction slots (YAML / broadcasting): ``predictions_sink``, ``metrics_sidecar_path``.
     """
@@ -137,6 +140,7 @@ class JaxDetector(DetectionBase, JaxLoopRunnable):
         optimizer: JaxOptimizer = "adam",
         metric_names: Optional[Partial[MetricNames]] = None,
         jit: bool = True,
+        checkpoint_dir: Optional[str] = None,
     ) -> None:
         super().__init__(
             model=model,
@@ -155,6 +159,7 @@ class JaxDetector(DetectionBase, JaxLoopRunnable):
             input_key=input_key,
             target_key=target_key,
             metric_names=metric_names,
+            checkpoint_dir=checkpoint_dir,
         )
         self.val_set = val_set
         self.num_classes = int(num_classes) if num_classes is not None else None
@@ -199,8 +204,8 @@ class JaxDetector(DetectionBase, JaxLoopRunnable):
 
     # ---- the traced steps (4-arity — the spec's three losses summed inside) ------------------- #
     def _make_steps(self) -> Tuple[Callable[..., Any], Callable[..., Any]]:
-        """The spec's steps, built once and jitted once — bare-loss returns, which the
-        machinery's splat-tolerant driver unpacks."""
+        """The spec's steps, built once and jitted once. The train step returns the bare loss, the eval step the
+        head maps beside it, for :meth:`_eval_pass` to score."""
         loss_fn = _spec_loss(float(getattr(self.model, "spec_stride", spec.stride())))
 
         def train_step(model: Any, optimizer: Any, x: Any, y_cls: Any, y_box: Any, y_ctr: Any) -> Any:
@@ -212,18 +217,30 @@ class JaxDetector(DetectionBase, JaxLoopRunnable):
             return loss
 
         def eval_step(model: Any, x: Any, y_cls: Any, y_box: Any, y_ctr: Any) -> Any:
-            return loss_fn(model(x, training=False), y_cls, y_box, y_ctr)
+            maps = model(x, training=False)
+            return loss_fn(maps, y_cls, y_box, y_ctr), maps
 
         if self.jit:
             return nnx.jit(train_step), nnx.jit(eval_step)
         return train_step, eval_step
 
     # ---- the spec's eval path ------------------------------------------------------------------ #
-    def _fit_scores(self, logs: Dict[str, float]) -> Dict[str, float]:
-        """Append the spec's numpy AP over the validation split, once after the fit."""
-        if self.val_set is not None:
-            predict_step = self._predict_step()
-            logs.update({f"val/{k}": v for k, v in self._score_ap(self.val_set, predict_step).items()})
+    def _eval_pass(
+        self, sequence: RecordSequence, eval_step: Any, split: str, epoch: Optional[int] = None
+    ) -> Dict[str, float]:
+        """One pass over a split: the loss, and the spec's AP of the boxes the same forward pass found.
+
+        Walks the record batches, not the arrays: the true boxes are in the record alone."""
+        losses: List[float] = []
+        predictions: List[Dict[str, np.ndarray]] = []
+        targets: List[Dict[str, np.ndarray]] = []
+        for batch in sequence.batches():
+            loss, maps = eval_step(self.model, *(jnp.asarray(a) for a in self._to_arrays(batch)))
+            losses.append(float(loss))
+            predictions.extend(self._decoded_maps(maps))
+            targets.extend(batch_boxes(batch, self.target_key))
+        logs = {f"{split}/loss": sum(losses) / len(losses) if losses else float("nan")}
+        logs.update({f"{split}/{k}": v for k, v in spec.average_precision_50(predictions, targets).items()})
         return logs
 
     def _evaluate_split(self, source: Any, split: Literal["val", "test"]) -> Dict[str, float]:
@@ -244,8 +261,11 @@ class JaxDetector(DetectionBase, JaxLoopRunnable):
 
     def _decoded_batch(self, x: np.ndarray, predict_step: Any) -> List[Dict[str, np.ndarray]]:
         """One image batch → per-image scored boxes, through the spec's numpy decode."""
-        cls_map, box_map, ctr_map = predict_step(self.model, jnp.asarray(x))
-        cls_np, box_np, ctr_np = np.asarray(cls_map), np.asarray(box_map), np.asarray(ctr_map)
+        return self._decoded_maps(predict_step(self.model, jnp.asarray(x)))
+
+    def _decoded_maps(self, maps: Any) -> List[Dict[str, np.ndarray]]:
+        """The three raw head maps of a batch → per-image scored boxes."""
+        cls_np, box_np, ctr_np = (np.asarray(m) for m in maps)
         config = self._decode_config()
         return [spec.decode_predictions(cls_np[i], box_np[i], ctr_np[i][..., 0], **config) for i in range(len(cls_np))]
 
@@ -254,8 +274,8 @@ class JaxDetector(DetectionBase, JaxLoopRunnable):
         sequence = self._sequence(source, with_targets=False)
         predictions: List[Dict[str, np.ndarray]] = []
         targets: List[Dict[str, np.ndarray]] = []
-        for index, batch in enumerate(sequence.batches()):
-            predictions.extend(self._decoded_batch(sequence[index][0], predict_step))
+        for batch in sequence.batches():
+            predictions.extend(self._decoded_batch(self._to_arrays(batch, with_targets=False)[0], predict_step))
             targets.extend(batch_boxes(batch, self.target_key))
         return spec.average_precision_50(predictions, targets)
 

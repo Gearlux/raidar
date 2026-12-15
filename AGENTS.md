@@ -103,7 +103,8 @@ Each is a record of `docs/architecture.md`, by number.
   reaches keras/tf only through `raidar._tensorflow`, which sets `KERAS_BACKEND=tensorflow` first
   (`tests/test_tensorflow_detector.py`).
 - **Spec engines (keras, tensorflow, jax, mlx) have no `loss:` slot** and score with `spec.average_precision_50` over
-  `spec.decode_predictions` (`<split>/map_50`, `/precision`, `/recall`). jax and mlx `initialize()` call `solidify()`
+  `spec.decode_predictions` (`<split>/map_50`, `/precision`, `/recall`), a fit the val split after EVERY epoch, on the
+  trackers and in the history. jax and mlx `initialize()` call `solidify()`
   explicitly; jax jits its steps once; `MlxFcos` keeps its network in the PUBLIC attribute `net`
   (`tests/test_jax_detector.py`, `tests/test_mlx_detector.py`).
 - **fastai:** the recorded `valid_loss` is meaningless under the no-op-loss bridge and is dropped; the `device:` knob

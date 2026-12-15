@@ -25,6 +25,8 @@ import mlx.core as mx
 import mlx.nn as nn
 from confluid import configurable
 from loggair import get_logger
+from matrainer.mlx.checkpoint import load_weights
+from matrainer.uri import ModelRef, file_model_ref
 
 from raidar.fcos.spec import BACKBONE_WIDTHS, HEAD_WIDTH, INPUT_SHAPE, KERNEL_SIZE, grid_size, stride
 
@@ -86,6 +88,8 @@ class MlxFcos(nn.Module):
         iou_threshold: Eval-time per-class NMS overlap threshold.
         max_detections: Eval-time cap on detections per image.
         seed: Seed for ``mx.random`` before the build, so a config reproduces its weights.
+        checkpoint_path: The ``model.safetensors`` a training kept, loaded after the build; ``""`` = none.
+            It must hold this very network: other widths or another class count are refused.
     """
 
     def __init__(
@@ -98,6 +102,7 @@ class MlxFcos(nn.Module):
         iou_threshold: float = 0.5,
         max_detections: int = 100,
         seed: int = 0,
+        checkpoint_path: str = "",
     ) -> None:
         super().__init__()
         # Partial: store only. No parameter allocation — the workspace zero-arg mandate.
@@ -109,6 +114,7 @@ class MlxFcos(nn.Module):
         self.iou_threshold = float(iou_threshold)
         self.max_detections = int(max_detections)
         self.seed = seed
+        self.checkpoint_path = checkpoint_path
         # PUBLIC on purpose — see the module docstring's `parameters()` fact.
         self.net: Optional[nn.Module] = None
 
@@ -129,7 +135,14 @@ class MlxFcos(nn.Module):
                 head_width=self.head_width,
             )
             logger.info(f"Built the shared FCOS spec in mlx.nn ({self.num_classes} classes, widths={self.widths}).")
+            if self.checkpoint_path:
+                load_weights(self, self.checkpoint_path)
         return self.net
+
+    @property
+    def model_refs(self) -> List[ModelRef]:
+        """The weights this network loads — see :mod:`matrainer.uri`. Trained from scratch, it loads none."""
+        return [file_model_ref(self.checkpoint_path)] if self.checkpoint_path else []
 
     @property
     def model(self) -> Any:

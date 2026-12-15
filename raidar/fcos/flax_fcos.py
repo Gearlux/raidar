@@ -17,11 +17,13 @@ later raises — ``nnx.data`` is the fix flax itself names, and it is what keeps
 construction compatible with building at ``flow()`` time.
 """
 
-from typing import Any, Tuple
+from typing import Any, List, Tuple
 
 from confluid import configurable
 from flax import nnx
 from loggair import get_logger
+from matrainer.jax.checkpoint import load_weights
+from matrainer.uri import ModelRef, file_model_ref
 
 from raidar.fcos.spec import BACKBONE_WIDTHS, HEAD_WIDTH, INPUT_SHAPE, KERNEL_SIZE, grid_size, stride
 
@@ -90,6 +92,8 @@ class FlaxFcos(nnx.Module):
         max_detections: Eval-time cap on detections per image.
         seed: Seed for the ``nnx.Rngs`` the initializers draw from — explicit randomness is the
             JAX story, and this knob is what makes a config reproduce its weights.
+        checkpoint_path: The ``model.safetensors`` a training kept, loaded after the build; ``""`` = none.
+            It must hold this very network: other widths or another class count are refused.
     """
 
     def __init__(
@@ -102,6 +106,7 @@ class FlaxFcos(nnx.Module):
         iou_threshold: float = 0.5,
         max_detections: int = 100,
         seed: int = 0,
+        checkpoint_path: str = "",
     ) -> None:
         # Partial: store only. No parameter allocation — the workspace zero-arg mandate.
         self.num_classes = num_classes
@@ -112,6 +117,7 @@ class FlaxFcos(nnx.Module):
         self.iou_threshold = float(iou_threshold)
         self.max_detections = int(max_detections)
         self.seed = seed
+        self.checkpoint_path = checkpoint_path
         # `nnx.data`: a bare `None` would become a STATIC pytree attribute, and assigning the
         # built network to it later RAISES (measured in the segmentation project).
         self._model: Any = nnx.data(None)
@@ -135,7 +141,14 @@ class FlaxFcos(nnx.Module):
                 )
             )
             logger.info(f"Built the shared FCOS spec in flax.nnx ({self.num_classes} classes, widths={self.widths}).")
+            if self.checkpoint_path:
+                load_weights(self, self.checkpoint_path)
         return self._model
+
+    @property
+    def model_refs(self) -> List[ModelRef]:
+        """The weights this network loads — see :mod:`matrainer.uri`. Trained from scratch, it loads none."""
+        return [file_model_ref(self.checkpoint_path)] if self.checkpoint_path else []
 
     @property
     def model(self) -> Any:

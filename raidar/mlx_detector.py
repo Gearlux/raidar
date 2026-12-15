@@ -14,8 +14,8 @@ is detection's mlx vocabulary:
   design.
 * **The batch is the FLAT dense-map tuple** ``(x, cls, box, ctr)`` — the 4-arity objective
   and eval batch override the machinery's pair-shaped defaults; the driver splats.
-* **Detection quality is the spec's numpy AP** over decoded head maps — appended to the
-  fit's logs by :meth:`_fit_scores` and serving both eval seams.
+* **Detection quality is the spec's numpy AP** over decoded head maps — of the validation
+  split after every epoch (:meth:`_eval_pass`), and serving both eval seams.
 
 **Apple silicon ONLY** — the extra's platform marker keeps ``pip install raidar[mlx]``
 succeeding (and empty) elsewhere.
@@ -32,6 +32,7 @@ from matrainer.metric_names import MetricNames, as_metric_names
 from matrainer.mlx.loop import EpochCallback, MlxLoopRunnable, MlxOptimizer
 from matrainer.tracking.base import Tracker
 from recordstream import RecordSource, batch_boxes, batch_values
+from recordstream.keras import RecordSequence
 
 from raidar.detection_base import DetectionBase
 from raidar.fcos import spec
@@ -92,7 +93,7 @@ class MlxDetector(DetectionBase, MlxLoopRunnable):
         model: The spec model — wire ``!lazy:raidar.fcos.mlx_fcos.MlxFcos`` so ``initialize()``
             can inject the resolved ``num_classes``.
         train_set: Training source (``task="fit"``). Its ops chain MUST end in ``FcosTargets``.
-        val_set: Validation source, loss-scored per epoch and AP-scored after the fit.
+        val_set: Validation source, scored after every epoch: its loss and its AP.
         test_set: Evaluation / prediction source.
         num_classes: Class count — pinned in detection configs (``FcosTargets`` needs it too).
         task: Which entry point ``run()`` dispatches to.
@@ -109,6 +110,8 @@ class MlxDetector(DetectionBase, MlxLoopRunnable):
             class itself.
         metric_names: How recorded metrics are named. This loop already writes the canonical
             ``<split>/<name>``, so the default translates nothing.
+        checkpoint_dir: Directory for ``model.safetensors``, the weights after the last epoch; the network's
+            ``checkpoint_path`` reads them back. ``None`` writes none.
 
     Post-construction slots (YAML / broadcasting): ``predictions_sink``, ``metrics_sidecar_path``.
     """
@@ -135,6 +138,7 @@ class MlxDetector(DetectionBase, MlxLoopRunnable):
         learning_rate: float = 1e-3,
         optimizer: MlxOptimizer = "adam",
         metric_names: Optional[Partial[MetricNames]] = None,
+        checkpoint_dir: Optional[str] = None,
     ) -> None:
         super().__init__(
             model=model,
@@ -152,6 +156,7 @@ class MlxDetector(DetectionBase, MlxLoopRunnable):
             input_key=input_key,
             target_key=target_key,
             metric_names=metric_names,
+            checkpoint_dir=checkpoint_dir,
         )
         self.val_set = val_set
         self.num_classes = int(num_classes) if num_classes is not None else None
@@ -216,10 +221,24 @@ class MlxDetector(DetectionBase, MlxLoopRunnable):
         return loss_fn(outputs, y_cls, y_box, y_ctr), outputs
 
     # ---- the spec's eval path ------------------------------------------------------------------ #
-    def _fit_scores(self, logs: Dict[str, float]) -> Dict[str, float]:
-        """Append the spec's numpy AP over the validation split, once after the fit."""
-        if self.val_set is not None:
-            logs.update({f"val/{k}": v for k, v in self._score_ap(self.val_set).items()})
+    def _eval_pass(self, sequence: RecordSequence, split: str, epoch: Optional[int] = None) -> Dict[str, float]:
+        """One pass over a split: the loss, and the spec's AP of the boxes the same forward pass found.
+
+        Walks the record batches, not the arrays: the true boxes are in the record alone."""
+        network = cast(nn.Module, self.model)
+        network.train(False)
+        loss_fn = self._loss_fn()
+        losses: List[float] = []
+        predictions: List[Dict[str, np.ndarray]] = []
+        targets: List[Dict[str, np.ndarray]] = []
+        for batch in sequence.batches():
+            loss, maps = self._eval_batch(loss_fn, network, tuple(mx.array(a) for a in self._to_arrays(batch)))
+            mx.eval(loss, maps)
+            losses.append(float(loss))
+            predictions.extend(self._decoded_maps(maps))
+            targets.extend(batch_boxes(batch, self.target_key))
+        logs = {f"{split}/loss": sum(losses) / len(losses) if losses else float("nan")}
+        logs.update({f"{split}/{k}": v for k, v in spec.average_precision_50(predictions, targets).items()})
         return logs
 
     def _evaluate_split(self, source: Any, split: Literal["val", "test"]) -> Dict[str, float]:
@@ -241,9 +260,13 @@ class MlxDetector(DetectionBase, MlxLoopRunnable):
         """One image batch → per-image scored boxes, through the spec's numpy decode."""
         network = cast(nn.Module, self.model)
         network.train(False)
-        cls_map, box_map, ctr_map = network(mx.array(x))
-        mx.eval(cls_map, box_map, ctr_map)
-        cls_np, box_np, ctr_np = np.array(cls_map), np.array(box_map), np.array(ctr_map)
+        maps = network(mx.array(x))
+        mx.eval(maps)
+        return self._decoded_maps(maps)
+
+    def _decoded_maps(self, maps: Any) -> List[Dict[str, np.ndarray]]:
+        """The three raw head maps of a batch → per-image scored boxes."""
+        cls_np, box_np, ctr_np = (np.array(m) for m in maps)
         config = self._decode_config()
         return [spec.decode_predictions(cls_np[i], box_np[i], ctr_np[i][..., 0], **config) for i in range(len(cls_np))]
 
@@ -252,8 +275,8 @@ class MlxDetector(DetectionBase, MlxLoopRunnable):
         sequence = self._sequence(source, with_targets=False)
         predictions: List[Dict[str, np.ndarray]] = []
         targets: List[Dict[str, np.ndarray]] = []
-        for index, batch in enumerate(sequence.batches()):
-            predictions.extend(self._decoded_batch(sequence[index][0]))
+        for batch in sequence.batches():
+            predictions.extend(self._decoded_batch(self._to_arrays(batch, with_targets=False)[0]))
             targets.extend(batch_boxes(batch, self.target_key))
         return spec.average_precision_50(predictions, targets)
 

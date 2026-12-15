@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
+- **`spec.decode_predictions` is faster and returns the same boxes:** it skips the candidates that cannot be among the
+  `max_detections` best. A crowded map of an untrained network takes 5 ms instead of 35 with 2 classes, 11 ms instead of
+  1.4 s with 80.
 - **The cut, the flip, the piece source and the outline key are recordstream's:** `raidar.crop`, `raidar.flip`
   and `raidar.POLYGONS` are gone. A config names `recordstream.ops.crop.RandomCropDetection`,
   `recordstream.ops.flip.FlipDetection` and `recordstream.sources.piece.PieceSource`; a producer imports
@@ -22,6 +25,13 @@ All notable changes to this project are documented here. The format follows
   another picture's id. The id is now the picture's path (`$DATA_ROOT#…/train/images/a.png` under a named root).
 
 ### Added
+- **The Keras, TensorFlow, JAX and MLX detectors log their mAP after every epoch:** `val/map_50`, `val/precision` and
+  `val/recall` reach the trackers and the history, so a run shows how the detection improves, and a Keras
+  `ModelCheckpoint` can watch `val_map_50`. Before, they were worked out once after the training and written only to the
+  metrics sidecar.
+- **A JAX or MLX training keeps its model** — `JaxDetector` and `MlxDetector` write
+  `model.safetensors` into their `checkpoint_dir` after the last epoch, and `FlaxFcos` and `MlxFcos` read it back
+  through `checkpoint_path`. `raidar[jax]` installs `safetensors`.
 - **An RF-DETR run over streams fits in one folder.** With a `CsvTracker` whose folder is the `output_dir`, the tracker
   alone writes `metrics.csv` there, beside the checkpoints; before, RF-DETR's own CSV logger wrote the same file.
 - **Boxes drawn in the annotation workspace are saved into the dataset's own label files.** *update* writes the boxes

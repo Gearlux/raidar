@@ -148,6 +148,7 @@ def test_fit_end_to_end_with_the_raw_tf_model(tmp_path: Any) -> None:
 
     metrics = detector.computed_metrics
     assert "train/loss" in metrics and "val/map_50" in metrics, metrics
+    assert len(detector.history["val_map_50"]) == 2, "the validation split is scored after every epoch"
     assert json.loads(sidecar.read_text())["metrics"]
     assert (tmp_path / "saved_model").exists(), "the SavedModel export is this backend's artifact"
 
