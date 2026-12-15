@@ -37,6 +37,8 @@ All notable changes to this project are documented here. The format follows
   another picture's id. The id is now the picture's path (`$DATA_ROOT#…/train/images/a.png` under a named root).
 
 ### Added
+- **The wheel on PyPI tells a coding agent how to use raidar.** It carries the README and the docs pages as an agent
+  skill, at `raidar/.agents/skills/raidar/` in the installed package.
 - **The Keras, TensorFlow, JAX and MLX detectors log their mAP after every epoch:** `val/map_50`, `val/precision` and
   `val/recall` reach the trackers and the history, so a run shows how the detection improves, and a Keras
   `ModelCheckpoint` can watch `val_map_50`. Before, they were worked out once after the training and written only to the

@@ -47,6 +47,12 @@ jobs:
         fi
     - name: Build sdist + wheel
       run: python -m build
+    # README.md and docs/ go into the wheel as an agent skill, so a coding agent that has only the installed
+    # package knows how to use it (aisland, docs/wheels.md "Agent skills").
+    - name: Add the agent skill to the wheel
+      run: |
+        python -m pip install "aisland>=0.1.2"
+        aisland wheels skill dist/*.whl
     - name: Check package metadata
       run: python -m twine check --strict dist/*
     - name: Smoke-test the built wheel in a clean venv
