@@ -42,6 +42,6 @@ flow:
       model_frame: model
       raw: raw
   cut:                                       # the prediction: the boxes that score at least the threshold
-    op: !class:recordstream.ops.predict.CutScores {field: predictions, threshold: 0.5}
+    op: !class:recordstream.ops.predict.CutScores {keys: {predict: predictions}, threshold: 0.5}
     from: detect
 outputs: cut
