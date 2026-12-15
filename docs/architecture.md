@@ -113,6 +113,10 @@ about the engines, and the keras, tensorflow, jax and mlx backends would have no
   center-sampling assignment, dense decode + NMS, AP50 / precision / recall.
 - The transforms (sigmoid, exp) live in the decode in exactly ONE place, so every engine decodes identically. Only
   the LOSS is per engine, because it must be differentiable.
+- `fcos_ctr_loss` takes the centerness map with or without its last axis of 1: `compile()` drops it before it calls
+  the loss, the TensorFlow loop does not, and torch lets a second drop pass in silence where TensorFlow and JAX
+  refuse it. The Keras fit is tested on all three
+  (`tests/test_keras_detector.py::test_it_trains_on_the_engines_this_process_is_not_bound_to`).
 - `spec.BATCH_NORM_UPDATE` is the share of a batch that goes into batch norm's running averages, passed by every
   implementation: the engines' own defaults differ tenfold, and the slower one scores a short training on averages
   still near their start (`tests/test_fcos_spec.py::test_batch_norm_averages_at_the_specs_pace_in_every_implementation`).

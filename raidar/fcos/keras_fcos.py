@@ -33,11 +33,18 @@ __all__ = ["KerasFcos", "fcos_box_loss", "fcos_cls_loss", "fcos_ctr_loss"]
 # --------------------------------------------------------------------------- #
 # The spec loss, per output — keras.ops, engine-agnostic
 # --------------------------------------------------------------------------- #
+def _cross_entropy(target: Any, logit: Any) -> Any:
+    """Binary cross-entropy per cell, in ``target``'s shape — Keras on torch drops a last axis of 1 on a Mac, which is
+    the class axis of a dataset of one class."""
+    ops = keras.ops
+    return ops.reshape(ops.binary_crossentropy(target, logit, from_logits=True), ops.shape(target))
+
+
 def fcos_cls_loss(y_true: Any, y_pred: Any) -> Any:
     """Sigmoid focal loss (α=0.25, γ=2) over ALL cells, per image / its positive count."""
     ops = keras.ops
     p = ops.sigmoid(y_pred)
-    ce = ops.binary_crossentropy(y_true, y_pred, from_logits=True)
+    ce = _cross_entropy(y_true, y_pred)
     p_t = y_true * p + (1.0 - y_true) * (1.0 - p)
     alpha_t = y_true * 0.25 + (1.0 - y_true) * 0.75
     focal = alpha_t * ops.power(1.0 - p_t, 2.0) * ce
@@ -77,9 +84,10 @@ def fcos_ctr_loss(y_true: Any, y_pred: Any) -> Any:
     itself carries the mask.
     """
     ops = keras.ops
-    logit = ops.squeeze(y_pred, axis=-1)
+    # A compiled loss gets the logit without its last axis: Keras drops an axis of 1 the target has not.
+    logit = ops.squeeze(y_pred, axis=-1) if len(y_pred.shape) > len(y_true.shape) else y_pred
     fg = ops.cast(y_true > 0.0, logit.dtype)
-    bce = ops.binary_crossentropy(y_true, logit, from_logits=True)
+    bce = _cross_entropy(y_true, logit)
     per_image = ops.sum(bce * fg, axis=(1, 2))
     num_fg = ops.sum(fg, axis=(1, 2))
     return per_image / ops.maximum(num_fg, 1.0)

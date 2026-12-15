@@ -6,6 +6,10 @@ collate → ``_to_arrays`` → the three spec losses → numpy AP scoring) is th
 only a live fit exercises it.
 """
 
+import importlib.util
+import os
+import subprocess
+import sys
 from typing import Any, Dict, List, get_args
 
 import numpy as np
@@ -195,6 +199,49 @@ def test_fit_end_to_end_scores_validation_with_the_spec_ap(tmp_path: Any) -> Non
     assert json.loads(sidecar.read_text())["metrics"]
     assert "loss" in detector.history  # Keras's own vocabulary stays on the history
     assert len(detector.history["val_map_50"]) == 2, "the validation split is scored after every epoch"
+
+
+def test_the_centerness_loss_reads_the_logit_with_or_without_its_last_axis() -> None:
+    """``compile()`` drops an axis of 1 the target has not before it calls a loss; the TensorFlow loop hands the
+    map as the head gives it. One column of cells, an axis of 1 that must stay: torch drops one in silence."""
+    from recordstream.keras import keras
+
+    from raidar.fcos.keras_fcos import fcos_ctr_loss
+
+    target, logit = np.full((2, 4, 1), 0.5, "float32"), np.ones((2, 4, 1), "float32")
+    expected = np.full(2, np.log1p(np.exp(1.0)) - 0.5)  # every cell the same: softplus(x) - x * target
+    for given in (logit, logit[..., None]):
+        loss = fcos_ctr_loss(keras.ops.convert_to_tensor(target), keras.ops.convert_to_tensor(given))
+        np.testing.assert_allclose(keras.ops.convert_to_numpy(loss), expected, rtol=1e-5)
+
+
+def test_the_class_loss_of_one_class_is_the_sum_over_its_cells() -> None:
+    """One class is a last axis of 1, which Keras's cross-entropy drops on torch on a Mac."""
+    from recordstream.keras import keras
+
+    from raidar.fcos.keras_fcos import fcos_cls_loss
+
+    target, logit = np.zeros((2, 4, 3, 1), "float32"), np.zeros((2, 4, 3, 1), "float32")
+    target[:, 0, 0] = 1.0  # one positive cell of twelve; every p is 1/2, so (1 - p_t)^2 * ce = ln(2) / 4
+    loss = fcos_cls_loss(keras.ops.convert_to_tensor(target), keras.ops.convert_to_tensor(logit))
+    expected = (0.25 + 11 * 0.75) * np.log(2.0) / 4
+    np.testing.assert_allclose(keras.ops.convert_to_numpy(loss), np.full(2, expected), rtol=1e-5)
+
+
+@pytest.mark.parametrize("engine", ["tensorflow", "jax"])
+def test_it_trains_on_the_engines_this_process_is_not_bound_to(engine: str) -> None:
+    """Keras binds one engine per process, so the end-to-end fit above is run again in a process of its own."""
+    if importlib.util.find_spec(engine) is None:
+        pytest.skip(f"{engine} is not installed")
+    test = f"{__file__}::{test_fit_end_to_end_scores_validation_with_the_spec_ap.__name__}"
+    ran = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", test],
+        env={**os.environ, "KERAS_BACKEND": engine},
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    assert ran.returncode == 0 and "1 passed" in ran.stdout, ran.stdout[-3000:] + ran.stderr[-1000:]
 
 
 def test_test_scores_through_the_same_numpy_path(tmp_path: Any) -> None:

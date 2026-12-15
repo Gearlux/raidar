@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- **`KerasFcos` trains with TensorFlow and JAX underneath.** The centerness loss dropped an axis Keras had already
+  dropped: *Cannot squeeze axis=-1, because the dimension is not 1*. With torch it ran, and gives the same numbers as
+  before.
+- **`KerasFcos` trains on a dataset of one class with torch on a Mac**, where Keras's cross-entropy drops the class
+  axis: *The size of tensor a (32) must match the size of tensor b (4)*.
+
 ### Changed
 - **The FCOS networks learn at one pace in every framework:** `KerasFcos`, `FlaxFcos` and `TensorFlowFcos` update batch
   norm's running averages by a tenth per step, as `TorchFcos` and `MlxFcos` do, instead of a hundredth
