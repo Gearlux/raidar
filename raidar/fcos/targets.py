@@ -10,9 +10,9 @@ BEFORE collation, so every batch stacks with no ragged tensors and no padding.
 This op does that encoding, per record, in the ops chain (after the joint image+boxes resize —
 the assignment is written against the resized frame):
 
-It writes the three dense float32 maps the heads train against — ``cls_key``
-``[rows, cols, C]``, ``box_key`` ``[rows, cols, 4]``, ``ctr_key`` ``[rows, cols]`` — and
-**destroys nothing**: the :class:`~recordstream.Boxes` stays under ``target_key`` for the eval
+It writes the three dense float32 maps the heads train against — ``fcos_cls``
+``[rows, cols, C]``, ``fcos_box`` ``[rows, cols, 4]``, ``fcos_ctr`` ``[rows, cols]`` — and
+**destroys nothing**: the :class:`~recordstream.Boxes` stays under its own entry for the eval
 pass to score against, read back by :func:`~recordstream.batch_boxes`.
 
 It briefly did replace that ``Boxes`` with a plain ``{"boxes", "labels"}`` dict, on the belief
@@ -26,11 +26,11 @@ It lives in raidar, not recordstream, because the dense-grid encoding IS the FCO
 assignment rule — there is nothing modality-neutral about it.
 """
 
-from typing import Optional, Tuple
+from typing import Tuple
 
 import numpy as np
 from confluid import configurable
-from recordstream import Boxes, Record, Transform
+from recordstream import Algorithm, Boxes, returns
 
 from raidar.fcos.spec import BACKBONE_WIDTHS, CENTER_RADIUS, INPUT_SHAPE, assign_targets
 
@@ -38,7 +38,7 @@ __all__ = ["FcosTargets"]
 
 
 @configurable(category="op", group="fcos")
-class FcosTargets(Transform):
+class FcosTargets(Algorithm):
     """Encode a record's ``Boxes`` detection target as the FCOS spec's dense per-cell maps.
 
     Args:
@@ -46,39 +46,12 @@ class FcosTargets(Transform):
         input_shape: The ``(H, W, C)`` the images were resized to — the assignment's frame.
         widths: The spec's backbone stage widths (only their count matters, via the stride).
         center_radius: FCOS center-sampling radius, in strides.
-        target_key: Record key carrying the ``Boxes`` target to encode (default ``"target"``).
-        cls_key: Output key for the ``[rows, cols, num_classes]`` one-hot class map.
-        box_key: Output key for the ``[rows, cols, 4]`` ``(l, t, r, b)`` distance map.
-        ctr_key: Output key for the ``[rows, cols]`` centerness map.
     """
 
-    # It READS the Boxes and writes three plain array keys — it consumes no item and
-    # produces no item, which is why both tuples are empty.
-    handles = (Boxes,)
-    consumes: Tuple[type, ...] = ()
-    produces: Tuple[type, ...] = ()
-
-    def __init__(
-        self,
-        num_classes: int = 0,
-        input_shape: Tuple[int, int, int] = INPUT_SHAPE,
-        widths: Tuple[int, ...] = BACKBONE_WIDTHS,
-        center_radius: float = CENTER_RADIUS,
-        target_key: str = "target",
-        cls_key: str = "fcos_cls",
-        box_key: str = "fcos_box",
-        ctr_key: str = "fcos_ctr",
-    ) -> None:
-        super().__init__()
-        # Partial / zero-arg: store config only; num_classes is validated in __call__.
-        self.num_classes = int(num_classes)
-        self.input_shape = tuple(input_shape)
-        self.widths = tuple(widths)
-        self.center_radius = float(center_radius)
-        self.target_key = str(target_key)
-        self.cls_key = str(cls_key)
-        self.box_key = str(box_key)
-        self.ctr_key = str(ctr_key)
+    num_classes: int = 0
+    input_shape: Tuple[int, int, int] = INPUT_SHAPE
+    widths: Tuple[int, ...] = BACKBONE_WIDTHS
+    center_radius: float = CENTER_RADIUS
 
     def _check_frame(self, target: Boxes) -> None:
         """The boxes' own frame must be the frame this op assigns against.
@@ -112,15 +85,21 @@ class FcosTargets(Transform):
                 f"ordering, ResizeDetection takes (width, height) while input_shape is (H, W, C)."
             )
 
-    def __call__(self, record: Record) -> Optional[Record]:
+    @returns("fcos_cls", "fcos_box", "fcos_ctr")
+    def compute(self, target: Boxes) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Assign the boxes to the spec's cells.
+
+        Args:
+            target: The boxes to encode, in the frame the images were resized to; they stay in the record, where
+                the eval pass reads them as its ground truth.
+
+        Returns:
+            fcos_cls: The ``[rows, cols, num_classes]`` one-hot class map.
+            fcos_box: The ``[rows, cols, 4]`` map of ``(l, t, r, b)`` distances.
+            fcos_ctr: The ``[rows, cols]`` centerness map.
+        """
         if not self.num_classes:
             raise ValueError("FcosTargets.num_classes is not set — it must match the model's.")
-        target = record.get(self.target_key)
-        if not isinstance(target, Boxes):
-            raise ValueError(
-                f"FcosTargets: expected a Boxes item under {self.target_key!r} "
-                f"(got {type(target).__name__}) — run it after the detection-target op."
-            )
         self._check_frame(target)
         # np.asarray reads a CPU torch tensor as readily as a list — the Boxes may carry either.
         boxes = np.asarray(target.boxes, dtype=np.float32).reshape(-1, 4)
@@ -128,16 +107,10 @@ class FcosTargets(Transform):
         assigned = assign_targets(
             boxes,
             labels,
-            input_shape=self.input_shape,  # type: ignore[arg-type]
+            input_shape=self.input_shape,
             num_classes=self.num_classes,
             widths=self.widths,
             center_radius=self.center_radius,
         )
-        merged = dict(record)
-        merged[self.cls_key] = assigned["cls"]
-        merged[self.box_key] = assigned["box"]
         # float32 like its siblings: these stack into a batch the loss consumes directly.
-        merged[self.ctr_key] = assigned["centerness"]
-        # `target_key` is left ALONE — the Boxes is the eval pass's ground truth, and it
-        # batches fine on its own (see the module docstring).
-        return merged
+        return assigned["cls"], assigned["box"], assigned["centerness"]

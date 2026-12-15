@@ -128,7 +128,7 @@ class TestFcosTargets:
     def test_a_missing_regions_target_raises_naming_the_ordering(self) -> None:
         record = _record()
         record["target"] = {"bbox": []}
-        with pytest.raises(ValueError, match="detection-target op"):
+        with pytest.raises(ValueError, match="'target' must be of type Boxes"):
             FcosTargets(num_classes=3, input_shape=(64, 64, 3))(record)
 
     def test_the_dense_maps_stack_while_the_variable_n_target_does_not(self) -> None:

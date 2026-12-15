@@ -14,6 +14,9 @@ All notable changes to this project are documented here. The format follows
   axis: *The size of tensor a (32) must match the size of tensor b (4)*.
 
 ### Changed
+- **`FcosTargets` is written as a typed function**, as recordstream's algorithms are: it reads the `Boxes` and writes
+  `fcos_cls`, `fcos_box` and `fcos_ctr`. Its settings `target_key`, `cls_key`, `box_key` and `ctr_key` are gone: name
+  other entries with `keys` (`keys: {fcos_cls: cls}`).
 - **The FCOS networks learn at one pace in every framework:** `KerasFcos`, `FlaxFcos` and `TensorFlowFcos` update batch
   norm's running averages by a tenth per step, as `TorchFcos` and `MlxFcos` do, instead of a hundredth
   (`spec.BATCH_NORM_UPDATE`). A short training no longer ends with a network that finds nothing: 100 epochs on 16

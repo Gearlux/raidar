@@ -184,8 +184,8 @@ detection_ops:
   - !class:raidar.fcos.targets.FcosTargets { num_classes: 5, input_shape: [256, 256, 3] }
 ```
 
-**What you may change.** The op's keys (`cls_key` / `box_key` / `ctr_key`), which every spec backend's constructor
-shares. Not: ragged boxes padded through the collate, a detection special case in the collate, the frame guard
+**What you may change.** The entries the maps are written under (the op's `keys`), with the `cls_key` / `box_key` /
+`ctr_key` every spec backend's constructor shares. Not: ragged boxes padded through the collate, a detection special case in the collate, the frame guard
 moved out of `spec.assign_targets` (`tests/test_fcos_spec.py::TestBoxesMustBeInTheFrame`).
 
 ## 5. The backends run on the workspace trainer bases
@@ -965,7 +965,7 @@ recordstream run examples/package_huggingface.yaml --checkpoint runs/hub/rtdetr_
 
 ```yaml
 - !class:matrainer.model_stages.ModelStage {path: runs/package/huggingface, to: feature_map}
-- !class:matrainer.model_stages.PoolBoxes  {features: feature_map, boxes: target, stride: 32}
+- !class:matrainer.model_stages.PoolBoxes {stride: 32}
 ```
 
 **What you may change.** The graph's tap and its stride, the cut's default. What must hold: the slot is the folder;

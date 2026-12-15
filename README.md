@@ -973,7 +973,7 @@ recordstream run examples/package_rfdetr.yaml --checkpoint runs/<experiment>/<ru
 
 ```yaml
 - !class:matrainer.model_stages.ModelStage {path: runs/package/rfdetr, to: feature_map}
-- !class:matrainer.model_stages.PoolBoxes  {features: feature_map, boxes: target, stride: 16}
+- !class:matrainer.model_stages.PoolBoxes {stride: 16}
 ```
 
 A Hub checkpoint is packaged as its FOLDER — `config.json`, the weights and the image processor's settings, which

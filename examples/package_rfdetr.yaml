@@ -8,7 +8,7 @@
 # named point (matrainer.model_stages.ModelStage):
 #
 #   - !class:matrainer.model_stages.ModelStage {path: runs/package/rfdetr, to: feature_map}
-#   - !class:matrainer.model_stages.PoolBoxes  {features: feature_map, boxes: target, stride: 16}
+#   - !class:matrainer.model_stages.PoolBoxes {stride: 16}
 #
 # gives every labelled box of `target` a feature vector (`box_latent`), also a box the detector missed.
 #
