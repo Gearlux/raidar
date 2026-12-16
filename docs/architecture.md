@@ -1104,7 +1104,7 @@ file is how a picture of background is written.
   file; a record without `target` writes its picture alone — no label file, and no `label` in its `metadata.jsonl`
   row.
 - The annotation source graph (`raidar/annotaide/coco_or_yolo_dataset_source.yaml`) requires only the picture and
-  declares `optional_records: {target: Boxes}`.
+  gives `target: Optional[Boxes]`.
 
 **Consequences.** A reader counts and filters the pictures still to label with what recordstream already has: a
 record without the entry is left out of a count over that entry, and `FilterSource {key: target, drop_missing:

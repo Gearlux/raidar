@@ -353,7 +353,7 @@ Pins are in `tests/test_yolo_sink.py` unless named.
   labelled yet). The sink writes the same three: a record without `target` is its picture alone, no label file and
   no `label` in its `metadata.jsonl` row. Never give a picture without a label file an empty `target`, never write
   an empty label file for a record without one, and never a type of its own for "nothing here". The annotation
-  source graph declares `target` in `optional_records` (§22;
+  source graph gives `target` as `Optional[Boxes]` (§22;
   `::test_a_record_without_a_target_writes_its_picture_and_no_label_file`,
   `tests/test_yolo_source.py::TestAPictureNotLabelled`,
   `tests/test_annotation_source.py::test_a_picture_not_labelled_yet_is_delivered_without_a_target`).
