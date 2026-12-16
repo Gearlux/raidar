@@ -2,8 +2,8 @@
 
 ``raidar.annotaide.templates()`` hands the annotation workspace's ``detection`` type one graph, ``source``: a
 :class:`~raidar.coco_or_yolo_source.CocoOrYoloSource` into the records stream, its class names the graph's class
-list. Its ``app:`` block asks for the source's folder, split and labels, and names the words ``tools ▾`` lists it
-by — so a person loads a dataset from that menu, its settings form only, without drawing a graph.
+list. Its contract takes the source's folder, split and labels, and its ``app:`` block names the words ``tools ▾`` lists
+it by — so a person loads a dataset from that menu, its settings form only, without drawing a graph.
 
 The checks that need the workspace itself run where it is installed (raidar never depends on it) and skip
 elsewhere; the real signal detection pictures are read in the slow run when ``$DATA_ROOT`` holds them.
@@ -20,7 +20,7 @@ from confluid import load
 from recordstream import Boxes
 from recordstream import Image as SFImage
 from recordstream import Record
-from recordstream.ops.contract import GraphContract
+from recordstream.ops.contract import contract_of
 from recordstream.record_id import record_ids
 
 from raidar.annotaide import SINK_GRAPH, SOURCE_GRAPH, TOOLS_WORDS, templates
@@ -54,22 +54,20 @@ class TestTheShippedGraph:
         assert all(graph.is_file() and graph.suffix == ".yaml" for graph in (SOURCE_GRAPH, SINK_GRAPH))
 
     def test_its_settings_are_the_sources_folder_split_and_labels_and_tools_lists_it(self) -> None:
-        app = load(SOURCE_GRAPH.read_text())["app"]
-        assert app["inputs"] == [
-            ["CocoOrYoloSource", "folder"],
-            ["CocoOrYoloSource", "split"],
-            ["CocoOrYoloSource", "labels"],
-        ]
-        assert app["tools"] == TOOLS_WORDS == "load a COCO or YOLO dataset"
+        graph = load(SOURCE_GRAPH.read_text())
+        assert contract_of(graph).taken.parameters == (
+            "CocoOrYoloSource.folder",
+            "CocoOrYoloSource.split",
+            "CocoOrYoloSource.labels",
+        )
+        assert graph["app"]["tools"] == TOOLS_WORDS == "load a COCO or YOLO dataset"
 
     def test_it_delivers_the_datasets_records_and_class_names(self, tmp_path: Path) -> None:
         document: Any = load(SOURCE_GRAPH.read_text())
         dataset = document["dataset"]
         assert isinstance(dataset, CocoOrYoloSource) and dataset.image_key == "input"
         dataset.folder, dataset.split = str(_dataset(tmp_path / "d")), "val"
-        contract = document["contract"]
-        assert isinstance(contract, GraphContract)
-        contract.check()
+        contract_of(document).check()
         record = next(iter(document["stream"]))
         assert isinstance(record["input"], SFImage) and record["target"].classes == ["5GNR", "LTE"]
 
@@ -80,7 +78,7 @@ class TestTheShippedGraph:
         (folder / "val" / "labels" / "000001.txt").write_text("")  # looked at: nothing there
         (folder / "val" / "labels" / "000002.txt").unlink()  # not labelled yet
         document["dataset"].folder, document["dataset"].split = str(folder), "val"
-        records = list(document["contract"].stream())
+        records = list(contract_of(document).stream())
         assert [len(record["target"].boxes) if "target" in record else None for record in records] == [1, 0, None]
 
     def test_CON_left_at_data_root_it_is_refused_naming_the_folder(
@@ -89,7 +87,7 @@ class TestTheShippedGraph:
         monkeypatch.setenv("DATA_ROOT", str(tmp_path))
         document: Any = load(SOURCE_GRAPH.read_text())
         with pytest.raises(ValueError, match=f"{tmp_path.resolve()} holds neither"):
-            document["contract"].check()
+            contract_of(document).check()
 
 
 class TestInTheAnnotationWorkspace:

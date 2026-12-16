@@ -22,21 +22,19 @@ stream:
   _target_: Stream
   source:
     _ref_: dataset
-# The graph's ROOT — keyed `contract`, never after the slot (source): a top-level key is broadcast into every
-# sibling whose constructor takes a parameter of that name. `classes` is the dataset itself: it declares its
-# class names (CocoOrYoloSource.class_names), read when the graph is applied.
+
+# The graph's ROOT. What it TAKES: the values a person sets. What it GIVES: the dataset (each record with `input`) and
+# its class names. The class names are the dataset's own: it declares them (CocoOrYoloSource.class_names).
 contract: !class:recordstream.ops.contract.GraphContract
   name: detection source
-  outputs: {stream: Stream, classes: "List[str]"}
-  records: {input: Image}
-  optional_records: {target: Boxes}   # a picture without a label file is not labelled yet: it carries none
-  delivered:
-    stream: !ref:stream
-    classes: !ref:dataset
+  takes:
+    parameters: [CocoOrYoloSource.folder, CocoOrYoloSource.split, CocoOrYoloSource.labels]
+  gives:
+    dataset:
+      from: stream
+      record:   # a picture without a label file is not labelled yet: it carries none
+        input: Image
+        target: Optional[Boxes]
+    classes: dataset
 app:
-  inputs:
-    - [CocoOrYoloSource, folder]
-    - [CocoOrYoloSource, split]
-    - [CocoOrYoloSource, labels]
-  outputs: [Stream]
   tools: load a COCO or YOLO dataset
