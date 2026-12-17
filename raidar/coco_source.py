@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 import numpy as np
-from confluid import configurable
+from confluid import configurable, output
 from PIL import Image as PILImage
 from recordstream import Boxes, Image, Record
 from recordstream.items import POLYGONS
@@ -143,6 +143,7 @@ class CocoSource:
         return self._resolved
 
     @property
+    @output
     def class_names(self) -> List[str]:
         """The classes in label order — the categories' names, sorted by their ids."""
         return list(self._resolve()[5])

@@ -18,7 +18,7 @@ from typing import Any, Dict, Iterator, List, Literal, Optional, Sequence, Tuple
 
 import numpy as np
 import yaml
-from confluid import configurable
+from confluid import configurable, output
 from PIL import Image as PILImage
 from recordstream import Boxes, Image, Record
 from recordstream.items import POLYGONS
@@ -197,6 +197,7 @@ class YoloSource:
         return [names.get(i, "") for i in range(max(names) + 1)] if names else []
 
     @property
+    @output
     def class_names(self) -> List[str]:
         """The classes in label order — the list every record's boxes carry, DECLARED on the source so a consumer
         (a graph's class list) reads it without walking a record. The vocabulary when one is given, else

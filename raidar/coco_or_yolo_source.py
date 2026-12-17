@@ -17,7 +17,7 @@ import re
 from pathlib import Path
 from typing import Iterator, List, Literal, Optional, Tuple, Union
 
-from confluid import configurable
+from confluid import configurable, output
 from recordstream import Record
 
 from raidar.coco_source import CocoSource
@@ -122,6 +122,7 @@ class CocoOrYoloSource:
         )
 
     @property
+    @output
     def class_names(self) -> List[str]:
         """The dataset's classes in label order — what each record's boxes carry."""
         return self.reader.class_names

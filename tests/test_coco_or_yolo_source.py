@@ -9,16 +9,22 @@ changed folder or split is the next read's.
 from pathlib import Path
 from typing import Any, List
 
+import confluid
 import numpy as np
 import pytest
 import torch
+from confluid.schema import output_specs
 from recordstream import Boxes
 from recordstream import Image as SFImage
 from recordstream import Record
+from recordstream.flow.document import Graph
 from recordstream.record_id import ROOT_VARS, has_record_keys, record_ids
 
+from raidar.annotaide import SOURCE_GRAPH
 from raidar.coco_or_yolo_source import CocoOrYoloSource, DatasetFolderError
+from raidar.coco_source import CocoSource
 from raidar.yolo_sink import YoloSink
+from raidar.yolo_source import YoloSource
 
 
 def _record(boxes: Any, labels: Any) -> Record:
@@ -160,3 +166,21 @@ class TestTheFolder:
         assert source.folder == "/nowhere/at/all" and source.split == "train" and source.labels == "yolo"
         # Until a folder is chosen it is $DATA_ROOT, where the settings form's folder browser opens.
         assert CocoOrYoloSource().folder == "$DATA_ROOT"
+
+
+class TestTheClassNamesInAGraph:
+    """The class names are an output of the source's card, so a graph contract's ``classes`` can name the source."""
+
+    @pytest.mark.parametrize("source", [CocoOrYoloSource, YoloSource, CocoSource])
+    def test_they_are_an_output(self, source: type) -> None:
+        assert "class_names" in [spec["name"] for spec in output_specs(source)]
+
+    def test_the_annotation_graph_wires_them_into_its_contract(self) -> None:
+        graph = Graph.open(SOURCE_GRAPH)
+        assert graph.check() == []
+        classes = [wire for wire in graph.model.wires if wire.target_socket == "classes"]
+        assert [(wire.source, wire.source_socket) for wire in classes] == [("dataset", "class_names")]
+
+    def test_saving_a_source_reads_no_dataset(self, tmp_path: Path) -> None:
+        """A dump that asked for the class names would open the dataset, and fail where its folder is not there."""
+        assert "class_names" not in str(confluid.dump(CocoOrYoloSource(folder=str(tmp_path / "missing"))))

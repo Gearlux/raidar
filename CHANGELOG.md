@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- **A graph can wire a dataset's class names into a step.** `!ref:dataset.class_names` on a `CocoSource`, `YoloSource` or
+  `CocoOrYoloSource` is drawn as a wire; before, the graph reported that the dataset has no such output.
 - **`KerasFcos` trains with TensorFlow and JAX underneath.** The centerness loss dropped an axis Keras had already
   dropped: *Cannot squeeze axis=-1, because the dimension is not 1*. With torch it ran, and gives the same numbers as
   before.
